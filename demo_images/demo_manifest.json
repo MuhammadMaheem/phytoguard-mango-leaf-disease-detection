@@ -1,0 +1,98 @@
+[
+  {
+    "id": "anthracnose_1",
+    "filename": "anthracnose_1.jpg",
+    "true_label": "Anthracnose",
+    "display_name": "Anthracnose #1"
+  },
+  {
+    "id": "anthracnose_2",
+    "filename": "anthracnose_2.jpg",
+    "true_label": "Anthracnose",
+    "display_name": "Anthracnose #2"
+  },
+  {
+    "id": "bacterial_canker_1",
+    "filename": "bacterial_canker_1.jpg",
+    "true_label": "Bacterial Canker",
+    "display_name": "Bacterial Canker #1"
+  },
+  {
+    "id": "bacterial_canker_2",
+    "filename": "bacterial_canker_2.jpg",
+    "true_label": "Bacterial Canker",
+    "display_name": "Bacterial Canker #2"
+  },
+  {
+    "id": "cutting_weevil_1",
+    "filename": "cutting_weevil_1.jpg",
+    "true_label": "Cutting Weevil",
+    "display_name": "Cutting Weevil #1"
+  },
+  {
+    "id": "cutting_weevil_2",
+    "filename": "cutting_weevil_2.jpg",
+    "true_label": "Cutting Weevil",
+    "display_name": "Cutting Weevil #2"
+  },
+  {
+    "id": "die_back_1",
+    "filename": "die_back_1.jpg",
+    "true_label": "Die Back",
+    "display_name": "Die Back #1"
+  },
+  {
+    "id": "die_back_2",
+    "filename": "die_back_2.jpg",
+    "true_label": "Die Back",
+    "display_name": "Die Back #2"
+  },
+  {
+    "id": "gall_midge_1",
+    "filename": "gall_midge_1.jpg",
+    "true_label": "Gall Midge",
+    "display_name": "Gall Midge #1"
+  },
+  {
+    "id": "gall_midge_2",
+    "filename": "gall_midge_2.jpg",
+    "true_label": "Gall Midge",
+    "display_name": "Gall Midge #2"
+  },
+  {
+    "id": "healthy_1",
+    "filename": "healthy_1.jpg",
+    "true_label": "Healthy",
+    "display_name": "Healthy #1"
+  },
+  {
+    "id": "healthy_2",
+    "filename": "healthy_2.jpg",
+    "true_label": "Healthy",
+    "display_name": "Healthy #2"
+  },
+  {
+    "id": "powdery_mildew_1",
+    "filename": "powdery_mildew_1.jpg",
+    "true_label": "Powdery Mildew",
+    "display_name": "Powdery Mildew #1"
+  },
+  {
+    "id": "powdery_mildew_2",
+    "filename": "powdery_mildew_2.jpg",
+    "true_label": "Powdery Mildew",
+    "display_name": "Powdery Mildew #2"
+  },
+  {
+    "id": "sooty_mould_1",
+    "filename": "sooty_mould_1.jpg",
+    "true_label": "Sooty Mould",
+    "display_name": "Sooty Mould #1"
+  },
+  {
+    "id": "sooty_mould_2",
+    "filename": "sooty_mould_2.jpg",
+    "true_label": "Sooty Mould",
+    "display_name": "Sooty Mould #2"
+  }
+]

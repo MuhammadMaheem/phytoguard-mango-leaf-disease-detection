@@ -1,0 +1,17 @@
+# environment and caches
+.venv/
+__pycache__/
+*.pyc
+.~lock*
+.playwright-mcp/
+.claude/
+
+# dataset and large training outputs (recreated by `python -m src.train_pipeline`)
+data/
+artifacts/extracted_features.npz
+artifacts/dataset_manifest.csv
+
+# local only
+_backup_original/
+REVIEW.md
+Assignment3_code.zip

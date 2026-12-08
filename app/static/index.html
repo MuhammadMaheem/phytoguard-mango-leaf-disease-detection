@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PhytoGuard: mango leaf disease lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2040%2040'%3E%3Cpath%20fill='%2335c47c'%20d='M6%2034C4%2018%2014%206%2035%205c1%2020-11%2031-27%2029z'/%3E%3C/svg%3E">
+  <script src="/static/vendor/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=4">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path class="brand-leaf" d="M6 34C4 18 14 6 35 5c1 20-11 31-27 29z"></path>
+        <path class="brand-vein" d="M7 33C14 24 21 17 30 11"></path>
+      </svg>
+      <div>
+        <div class="brand-title">PhytoGuard</div>
+        <div class="brand-meta">Mango leaf lab</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Sections">
+      <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+      <button type="button" role="tab" class="nav-tab active" data-tab="diagnosis"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.5"></circle></svg><span class="nav-label">Live diagnosis</span><kbd aria-hidden="true">1</kbd></button>
+      <button type="button" role="tab" class="nav-tab" data-tab="inside"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"></path><path d="m3 13 9 5 9-5"></path></svg><span class="nav-label">Inside the models</span><kbd aria-hidden="true">2</kbd></button>
+      <button type="button" role="tab" class="nav-tab" data-tab="benchmarks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="m7 14 4-4 3 3 5-6"></path></svg><span class="nav-label">Training &amp; results</span><kbd aria-hidden="true">3</kbd></button>
+      <button type="button" role="tab" class="nav-tab" data-tab="confusion"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18M3 15h18M9 3v18M15 3v18"></path></svg><span class="nav-label">Errors</span><kbd aria-hidden="true">4</kbd></button>
+      <button type="button" role="tab" class="nav-tab" data-tab="explorer"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="2"></circle><circle cx="12" cy="8" r="2"></circle><circle cx="18" cy="14" r="2"></circle><circle cx="19" cy="5" r="1"></circle></svg><span class="nav-label">Feature space</span><kbd aria-hidden="true">5</kbd></button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span class="status-chip" id="dataset-chip">loading…</span>
+      <button type="button" class="btn-primary btn-small" id="tour-btn">Guided demo</button>
+      <button type="button" class="icon-btn" id="theme-toggle"><span id="theme-label">Dark</span></button>
+    </div>
+  </aside>
+
+  <input type="file" id="leaf-file-input" accept="image/*" hidden>
+
+  <main class="workspace">
+    <!-- ============ LIVE DIAGNOSIS ============ -->
+    <section id="tab-diagnosis" class="tab-panel active">
+      <header class="page-head">
+        <div><h1>Diagnose a leaf</h1><p>Four models read the same photo</p></div>
+        <div class="row">
+          <button type="button" class="btn-secondary btn-small" id="random-leaf-btn">Random leaf</button>
+          <button type="button" class="btn-primary btn-small" id="upload-leaf-btn">Upload photo</button>
+        </div>
+      </header>
+
+      <div class="panel flow" id="pipeline">
+        <div class="flow-head">
+          <div>
+            <h2 class="panel-title">How the models read this leaf</h2>
+            <p class="panel-desc" id="flow-caption" aria-live="polite">Choose a leaf to start</p>
+          </div>
+          <div class="row">
+            <div class="segmented" id="flow-speed" aria-label="Replay speed">
+              <button type="button" class="seg-btn" data-speed="slow">Slow</button>
+              <button type="button" class="seg-btn active" data-speed="normal">Normal</button>
+              <button type="button" class="seg-btn" data-speed="instant">Instant</button>
+            </div>
+            <button type="button" class="btn-secondary btn-small" id="flow-step">Step through</button>
+            <button type="button" class="btn-secondary btn-small" id="flow-replay">Replay</button>
+          </div>
+        </div>
+        <div class="flow-graph" id="flow-graph">
+          <svg class="flow-edges" id="flow-edges" aria-hidden="true"></svg>
+            <div class="flow-col">
+              <button type="button" class="pipe-node pipe-photo" data-node="photo" data-stage="0" aria-expanded="false"><img id="flow-photo" alt=""><span class="pipe-text"><span class="pipe-title">Leaf photo</span><span class="pipe-sub" id="pipe-photo">waiting</span></span></button>
+            </div>
+            <div class="flow-col">
+              <button type="button" class="pipe-node" data-node="cnn" data-stage="1" aria-expanded="false"><span class="grid-glyph" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="pipe-text"><span class="pipe-title">MobileNetV3</span><span class="pipe-sub" id="pipe-cnn">waiting</span></span></button>
+              <button type="button" class="pipe-node" data-node="hand" data-stage="1" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Hand-made</span><span class="pipe-sub">waiting</span></span></button>
+            </div>
+            <div class="flow-col">
+              <button type="button" class="pipe-node" data-node="strips" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">14 strips</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node" data-node="table" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Table</span><span class="pipe-sub">waiting</span></span></button>
+            </div>
+            <div class="flow-col">
+              <button type="button" class="pipe-node pipe-model" data-node="rnn" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">RNN (BiGRU)</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node pipe-model" data-node="xgb" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">XGBoost</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node pipe-model" data-node="knn" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">KNN</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node pipe-model" data-node="tree" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Decision tree</span><span class="pipe-sub">waiting</span></span></button>
+            </div>
+            <div class="flow-col">
+              <button type="button" class="pipe-node pipe-verdict" data-node="verdict" data-stage="4" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Verdict</span><span class="pipe-sub" id="pipe-verdict">waiting</span></span><span class="pipe-sub" id="pipe-models"></span></button>
+            </div>
+        </div>
+        <div class="flow-detail" id="flow-detail" hidden>
+          <div>
+            <h3 class="panel-title" id="flow-detail-title"></h3>
+            <div id="flow-detail-text"></div>
+          </div>
+          <button type="button" class="icon-btn" id="flow-detail-close">Close</button>
+        </div>
+      </div>
+
+      <div class="bench">
+        <div class="panel tray">
+          <div class="panel-head">
+            <h2 class="panel-title">Test leaves</h2>
+            <span class="badge badge-emerald num" id="demo-count-chip"></span>
+          </div>
+          <p class="panel-desc">No copy of these was used in training</p>
+          <div class="filter-pills" id="demo-filter-pills"></div>
+          <div class="demo-grid" id="demo-gallery"></div>
+        </div>
+
+        <div class="panel specimen">
+          <div class="specimen-stage-wrap" id="upload-dropzone">
+            <div class="stage-toolbar">
+              <div class="segmented" id="vision-mode-group" aria-label="View filter">
+                <button type="button" class="seg-btn active" data-mode="rgb">Photo</button>
+                <button type="button" class="seg-btn" data-mode="chlorophyll">Greenness</button>
+                <button type="button" class="seg-btn" data-mode="edges">Edges</button>
+              </div>
+              <div class="zoom-controls">
+                <button type="button" class="zoom-btn" id="zoom-out-btn" aria-label="Zoom out">−</button>
+                <span class="num zoom-label" id="zoom-level-label">1.0×</span>
+                <button type="button" class="zoom-btn" id="zoom-in-btn" aria-label="Zoom in">+</button>
+                <button type="button" class="zoom-btn wide" id="zoom-reset-btn">Reset</button>
+              </div>
+            </div>
+            <div class="specimen-viewport" id="specimen-viewport">
+              <div class="specimen-empty" id="specimen-empty">Drop a leaf image here</div>
+              <canvas id="specimen-canvas"></canvas>
+              <div class="scan-line" aria-hidden="true"></div>
+            </div>
+            <div class="stage-caption">
+              <span id="specimen-meta">Scroll to zoom · drag to pan</span>
+              <span class="num" id="specimen-dims">--</span>
+            </div>
+          </div>
+          <div class="cover-lab">
+            <div class="row between">
+              <div>
+                <div class="cover-title">Cover-up experiment</div>
+                <p class="panel-desc">Paint over a lesion with leaf colour, then watch whether the models change their mind</p>
+              </div>
+              <button type="button" class="btn-secondary btn-small" id="paint-toggle" aria-pressed="false">Start painting</button>
+            </div>
+            <div class="cover-controls" id="cover-controls" hidden>
+              <label>Brush <input type="range" id="brush-size" min="8" max="70" value="30"></label>
+              <button type="button" class="btn-primary btn-small" id="rediagnose-btn">Re-diagnose edited leaf</button>
+              <button type="button" class="btn-secondary btn-small" id="paint-reset-btn">Undo paint</button>
+            </div>
+            <div class="cover-result" id="cover-result" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="stack readout">
+          <div class="verdict-card" id="verdict-card">
+            <div class="verdict-top">
+              <div>
+                <div class="verdict-eyebrow" id="verdict-eyebrow">Diagnosis</div>
+                <div class="verdict-disease" id="verdict-disease">Loading…</div>
+                <div class="badges" id="verdict-badges"></div>
+              </div>
+              <div class="verdict-score">
+                <div class="verdict-pct" id="verdict-confidence">--</div>
+                <div class="confidence-bar">confidence</div>
+              </div>
+            </div>
+            <div class="verdict-controls">
+              <div class="segmented" id="driver-model-group" aria-label="Show verdict from">
+                <button type="button" class="seg-btn" data-driver="XGBoost">XGBoost</button>
+                <button type="button" class="seg-btn" data-driver="RNN (BiGRU)">RNN</button>
+                <button type="button" class="seg-btn" data-driver="KNN">KNN</button>
+                <button type="button" class="seg-btn" data-driver="Decision Tree">Tree</button>
+                <button type="button" class="seg-btn" data-driver="Ensemble">Average of 4</button>
+              </div>
+              <div class="row between">
+                <span class="num muted" id="verdict-latency">-- ms</span>
+                <button type="button" class="btn-secondary btn-small" id="export-json-btn">Export JSON</button>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <h3 class="panel-title">Models</h3>
+            <div class="models-grid" id="models-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="below">
+        <div class="panel">
+          <div class="panel-head"><h3 class="panel-title">Probability by class</h3></div>
+          <div id="live-prob-chart" class="plotly-box short"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Leaf measurements and field advice</h3>
+              <p class="panel-desc">Measured from the pixels; these are 6 of the 50 hand-made features</p>
+            </div>
+          </div>
+          <div class="telemetry-grid" id="telemetry-grid"></div>
+          <div class="advisory">
+            <div class="advisory-heading" id="advisory-heading">Guidance</div>
+            <div class="advisory-agent" id="advisory-agent"></div>
+            <p id="advisory-symptoms"></p>
+            <p id="advisory-treatment"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="history-panel" hidden>
+        <div class="panel-head">
+          <h3 class="panel-title">This session</h3>
+          <button type="button" class="icon-btn" id="clear-history-btn">Clear</button>
+        </div>
+        <div class="history-strip" id="history-strip"></div>
+      </div>
+    </section>
+
+    <!-- ============ INSIDE THE MODELS ============ -->
+    <section id="tab-inside" class="tab-panel">
+      <header class="page-head">
+        <div><h1>Inside the models</h1><p>Watch the RNN scan, grow the XGBoost forest and see where a model looks</p></div></header>
+      <div class="charts-2col">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">How the RNN reads the leaf</h3>
+              <p class="panel-desc">7 rows, then 7 columns. Taller bar = more attention to the RNN’s memory at that step (which also carries nearby strips)</p>
+            </div>
+            <div class="row">
+              <button type="button" class="btn-primary btn-small" id="rnn-play">Play scan</button>
+            </div>
+          </div>
+          <div class="scan-stage">
+            <img id="rnn-leaf" alt="Current leaf">
+            <div class="scan-strip" id="scan-strip" aria-hidden="true"></div>
+          </div>
+          <div class="row between"><span id="rnn-step-label" class="num">Step 1 of 14</span><span class="muted">Click a bar to jump</span></div>
+          <div class="attention-bars" id="attention-bars"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">XGBoost, tree by tree</h3>
+              <p class="panel-desc">Drag to see the answer after only the first N boosting rounds</p>
+            </div>
+            <button type="button" class="btn-primary btn-small" id="xgb-play">Grow forest</button>
+          </div>
+          <div class="xgb-readout">
+            <div><span class="big num" id="xgb-round">1</span><span class="muted"> boosting rounds (<span id="xgb-trees">8</span> trees)</span></div>
+            <div class="xgb-leader" id="xgb-leader">--</div>
+          </div>
+          <input type="range" id="xgb-slider" min="0" max="39" value="0" aria-label="Boosting rounds">
+          <div class="race" id="xgb-race"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Where is the model looking?</h3>
+            <p class="panel-desc">Covers a patch (3×3 tiles) around each of 49 spots and measures the confidence lost. Red spots matter most</p>
+          </div>
+          <div class="row">
+            <div class="segmented" id="occ-model-group">
+              <button type="button" class="seg-btn active" data-model="XGBoost">XGBoost</button>
+              <button type="button" class="seg-btn" data-model="RNN (BiGRU)">RNN</button>
+              <button type="button" class="seg-btn" data-model="KNN">KNN</button>
+              <button type="button" class="seg-btn" data-model="Decision Tree">Tree</button>
+            </div>
+            <button type="button" class="btn-primary btn-small" id="occ-run">Run on current leaf</button>
+          </div>
+        </div>
+        <div class="occ-layout">
+          <div class="occ-stage">
+            <img id="occ-leaf" alt="Current leaf with occlusion heatmap">
+            <div class="occ-grid" id="occ-grid"></div>
+          </div>
+          <div class="occ-notes" id="occ-notes">
+            <p>Pick a model and press <strong>Run</strong>. It takes a few seconds on this CPU.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TRAINING & RESULTS ============ -->
+    <section id="tab-benchmarks" class="tab-panel">
+      <header class="page-head">
+        <div><h1>Training and results</h1><p>How both models learned, how long it took and how they score</p></div></header>
+      <div class="kpi-row" id="kpi-row"></div>
+
+      <div class="panel spaced">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Training replay</h3>
+            <p class="panel-desc" id="replay-desc">Watch both models learn</p>
+          </div>
+          <div class="row">
+            <button type="button" class="btn-primary btn-small" id="replay-btn">Replay training</button>
+            <input type="range" id="replay-slider" min="1" max="100" value="100" aria-label="Training progress">
+          </div>
+        </div>
+        <div class="charts-2col flush">
+          <div>
+            <div class="chart-title" id="rnn-chart-title">RNN</div>
+            <div id="plot-rnn-curve" class="plotly-box"></div>
+          </div>
+          <div>
+            <div class="chart-title" id="xgb-chart-title">XGBoost</div>
+            <div id="plot-xgb-curve" class="plotly-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Time taken on this machine</h3>
+              <p class="panel-desc" id="timing-desc"></p>
+            </div>
+          </div>
+          <div id="plot-timings" class="plotly-box"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Did duplicate leaves inflate the score?</h3>
+              <p class="panel-desc">Same models, random split vs. split grouped by photo</p>
+            </div>
+          </div>
+          <div class="audit-callout" id="audit-callout"></div>
+          <div id="plot-audit" class="plotly-box short"></div>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Test-set scores</h3>
+              <p class="panel-desc">Click the legend to hide a model</p>
+            </div>
+          </div>
+          <div id="plot-benchmark-bars" class="plotly-box"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">ROC curves</h3>
+              <p class="panel-desc">Micro-averaged curves; legend shows macro AUC</p>
+            </div>
+            <div class="segmented">
+              <button type="button" class="seg-btn active" id="roc-full-btn">Full</button>
+              <button type="button" class="seg-btn" id="roc-zoom-btn">Zoom corner</button>
+            </div>
+          </div>
+          <div id="plot-roc-curves" class="plotly-box"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Leaderboard and chosen settings</h3>
+            <p class="panel-desc">Click a column header to sort</p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="leaderboard-table">
+            <thead>
+              <tr>
+                <th data-sort="name">Model</th>
+                <th data-sort="accuracy">Accuracy</th>
+                <th data-sort="precision_macro">Precision</th>
+                <th data-sort="recall_macro">Recall</th>
+                <th data-sort="f1_macro">Macro F1</th>
+                <th data-sort="roc_auc_macro">ROC-AUC</th>
+                <th data-sort="log_loss">Log loss</th>
+                <th data-sort="cv_accuracy_mean">Cross-val</th>
+                <th data-sort="single_latency_ms">ms / leaf</th>
+                <th>Settings</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ERRORS ============ -->
+    <section id="tab-confusion" class="tab-panel">
+      <header class="page-head">
+        <div><h1>Errors</h1><p>Which diseases get mistaken for which</p></div></header>
+      <div class="panel spaced">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Confusion matrix</h3>
+            <p class="panel-desc">Click any cell for details</p>
+          </div>
+          <div class="row">
+            <div class="segmented" id="cm-model-switcher"></div>
+            <div class="segmented" id="cm-norm-switcher">
+              <button type="button" class="seg-btn active" data-norm="counts">Counts</button>
+              <button type="button" class="seg-btn" data-norm="percent">Row %</button>
+            </div>
+          </div>
+        </div>
+        <div class="cm-layout">
+          <div class="table-scroll" id="cm-matrix-box"></div>
+          <div class="subpanel" id="cm-drilldown-card"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Per-class scores</h3>
+            <p class="panel-desc" id="per-class-desc"></p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="per-class-table">
+            <thead>
+              <tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>F1 bar</th><th>Test leaves</th><th>Try it</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FEATURE SPACE ============ -->
+    <section id="tab-explorer" class="tab-panel">
+      <header class="page-head">
+        <div><h1>Feature space</h1><p>How the test leaves group, and which features XGBoost uses</p></div></header>
+      <div class="charts-2col">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Test leaves in feature space</h3>
+              <p class="panel-desc">PCA of the 626 features. Drag to rotate</p>
+            </div>
+            <div class="row">
+              <div class="segmented" id="pca-dim-group">
+                <button type="button" class="seg-btn active" data-dim="3d">3D</button>
+                <button type="button" class="seg-btn" data-dim="2d">2D</button>
+              </div>
+              <div class="segmented" id="pca-color-group">
+                <button type="button" class="seg-btn active" data-color="class">By disease</button>
+                <button type="button" class="seg-btn" data-color="correctness">XGBoost errors</button>
+              </div>
+              <button type="button" class="btn-secondary btn-small" id="pca-spin" aria-pressed="false">Auto-rotate</button>
+            </div>
+          </div>
+          <div id="plot-pca-space" class="plotly-tall"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">What XGBoost relies on</h3>
+              <p class="panel-desc" id="feat-share-desc"></p>
+            </div>
+            <div class="segmented" id="feat-filter-group">
+              <button type="button" class="seg-btn active" data-filter="all">Top 20</button>
+              <button type="button" class="seg-btn" data-filter="Deep Visual">CNN</button>
+              <button type="button" class="seg-btn" data-filter="Botanical">Hand-made</button>
+            </div>
+          </div>
+          <div id="plot-feat-importance" class="plotly-tall"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Disease reference</h3>
+            <p class="panel-desc">Search symptoms or causes, or test a sample leaf</p>
+          </div>
+          <input type="search" class="search-input" id="disease-search" placeholder="Search disease or symptom" aria-label="Search disease or symptom">
+        </div>
+        <div class="disease-cards" id="disease-cards"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="tour" id="tour" hidden>
+    <div class="tour-step num" id="tour-step"></div>
+    <div class="tour-title" id="tour-title"></div>
+    <p class="tour-text" id="tour-text"></p>
+    <div class="row between">
+      <button type="button" class="icon-btn" id="tour-exit">Exit (Esc)</button>
+      <div class="row">
+        <button type="button" class="btn-secondary btn-small" id="tour-prev">Back</button>
+        <button type="button" class="btn-primary btn-small" id="tour-next">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js?v=4"></script>
+  <script src="/static/lab.js?v=4"></script>
+  <script src="/static/flow.js?v=4"></script>
+</body>
+</html>

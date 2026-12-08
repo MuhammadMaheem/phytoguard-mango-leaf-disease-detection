@@ -1,0 +1,35 @@
+{
+  "dataset_name": "MangoLeafBD (Mango Leaf Disease Dataset)",
+  "kaggle_slug": "aryashah2k/mango-leaf-disease-dataset",
+  "total_images": 4000,
+  "num_classes": 8,
+  "classes": [
+    "Anthracnose",
+    "Bacterial Canker",
+    "Cutting Weevil",
+    "Die Back",
+    "Gall Midge",
+    "Healthy",
+    "Powdery Mildew",
+    "Sooty Mould"
+  ],
+  "split_counts": {
+    "train": 2802,
+    "test": 599,
+    "val": 599
+  },
+  "class_counts": {
+    "Anthracnose": 500,
+    "Bacterial Canker": 500,
+    "Cutting Weevil": 500,
+    "Die Back": 500,
+    "Gall Midge": 500,
+    "Healthy": 500,
+    "Powdery Mildew": 500,
+    "Sooty Mould": 500
+  },
+  "avg_width": 274.9235,
+  "avg_height": 260.2715,
+  "photo_groups": 2424,
+  "split_method": "Stratified 70/15/15, grouped by source photo (leak-free)"
+}
