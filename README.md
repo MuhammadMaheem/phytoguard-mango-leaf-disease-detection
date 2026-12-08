@@ -47,22 +47,11 @@ laptop with 8 threads, 31 GB RAM and no GPU.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Leaf photo<br/>224x224"] --> B["MobileNetV3-Small<br/>frozen, 7x7x576"]
-    A --> H["50 hand-made<br/>pixel measures"]
-    B --> S["14 strips<br/>7 rows and 7 columns"]
-    B --> T["Table<br/>576 + 50 = 626 numbers"]
-    H --> T
-    S --> R["RNN: BiGRU<br/>with attention"]
-    T --> X["XGBoost"]
-    T --> K["KNN"]
-    T --> D["Decision tree"]
-    R --> V["Verdict"]
-    X --> V
-    K --> V
-    D --> V
-```
+The photo goes through a frozen MobileNetV3-Small network (7×7×576). The RNN reads that map as 14 strips (7 rows and
+7 columns). XGBoost, KNN and the decision tree read one table of 626 numbers: the 576 network averages plus 50
+hand-made pixel measures. This is the app's own graph, with the RNN step opened:
+
+![From leaf photo through features and four models to a verdict](docs/images/model-graph.png)
 
 ## The app
 
@@ -76,8 +65,6 @@ flowchart LR
   model depends on.
 - **Training & results**, **Errors** and **Feature space**: training replay, confusion matrix drill-down and a 3D map
   of the test leaves.
-
-![The model graph with the RNN step opened](docs/images/model-graph.png)
 
 ![Inside the models](docs/images/inside-the-models.png)
 
