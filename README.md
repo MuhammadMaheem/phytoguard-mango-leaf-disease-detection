@@ -49,16 +49,19 @@ laptop with 8 threads, 31 GB RAM and no GPU.
 
 ```mermaid
 flowchart LR
-    A[Leaf photo<br/>224×224] --> B[MobileNetV3-Small<br/>frozen, 7×7×576]
-    A --> H[50 hand-made<br/>pixel measures]
-    B --> S[14 strips<br/>7 rows + 7 columns]
-    B --> T[Table<br/>576 + 50 = 626 numbers]
+    A["Leaf photo<br/>224x224"] --> B["MobileNetV3-Small<br/>frozen, 7x7x576"]
+    A --> H["50 hand-made<br/>pixel measures"]
+    B --> S["14 strips<br/>7 rows and 7 columns"]
+    B --> T["Table<br/>576 + 50 = 626 numbers"]
     H --> T
-    S --> R[RNN BiGRU<br/>+ attention]
-    T --> X[XGBoost]
-    T --> K[KNN]
-    T --> D[Decision tree]
-    R & X & K & D --> V[Verdict]
+    S --> R["RNN: BiGRU<br/>with attention"]
+    T --> X["XGBoost"]
+    T --> K["KNN"]
+    T --> D["Decision tree"]
+    R --> V["Verdict"]
+    X --> V
+    K --> V
+    D --> V
 ```
 
 ## The app
