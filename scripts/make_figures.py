@@ -117,6 +117,10 @@ if __name__ == "__main__":
     curves()
     confusion()
     timings()
-    samples()
-    duplicate_pair()
+    # These two read the dataset through files that only exist after training; a fresh clone keeps the saved copies.
+    if all((ROOT / "artifacts" / n).exists() for n in ("dataset_manifest.csv", "extracted_features.npz")):
+        samples()
+        duplicate_pair()
+    else:
+        print("No training files here; keeping the saved dataset figures.")
     print(f"Figures written to {OUT.relative_to(ROOT)}")
