@@ -1,13 +1,15 @@
 # PhytoGuard: mango leaf disease detection
 
-Four models look at the same photo of a mango leaf and say which of 8 conditions it shows, in a local web app that
-draws each step as it happens. The main comparison is **RNN (bidirectional GRU) against XGBoost**.
+Two models look at the same photo of a mango leaf and say which of 8 conditions it shows, in a local web app that
+draws each step as it happens. The comparison is **kNN against XGBoost**. Both read the same 96 hand-made colour and
+texture numbers per photo; no neural network is used.
 
 ![The model graph lighting up step by step](docs/images/model-graph.gif)
 
 **[Slides (PDF)](docs/Assignment3_Presentation.pdf)** ·
 **[Slides (PowerPoint)](Assignment3_Presentation.pptx)** ·
 **[Comparison report (Word)](Assignment3_Comparison_Report.docx)** ·
+**[Study guide (PDF)](docs/Study_Guide.pdf)** ·
 **[Training notebook](Plant_Disease_ML_Pipeline.ipynb)**
 
 Machine Learning Theory, Assignment No. 3 · BSAI, Superior University Lahore
@@ -16,6 +18,7 @@ Machine Learning Theory, Assignment No. 3 · BSAI, Superior University Lahore
 |---|---|
 | Muhammad Maheem | SU92-BSAIM-F24-054 |
 | Abdullah | SU92-BSAIM-F24-002 |
+| Elimelech | SU92-BSAIM-F24-009 |
 
 ## Results
 
@@ -23,35 +26,42 @@ Scores on 599 held-out images.
 
 | Model | Accuracy | Macro F1 | Log loss | Mistakes |
 |---|---|---|---|---|
-| **RNN (BiGRU + attention, 50 epochs)** | **99.83%** | **99.83%** | 0.0417 | **1** |
-| **XGBoost** | 99.00% | 98.99% | 0.0338 | 6 |
-| KNN (extra baseline) | 98.83% | 98.83% | **0.0202** | 7 |
-| Decision tree (extra baseline) | 92.82% | 92.81% | 1.1594 | 43 |
+| **kNN** (k = 1, Manhattan distance) | **98.50%** | **98.50%** | 0.2422 | **9** |
+| XGBoost | 98.16% | 98.16% | **0.0462** | 11 |
 
 How to read these numbers:
 
-- The RNN and XGBoost receive different inputs, so this compares two pipelines, not two algorithms in isolation.
-- A gap of 5 images on one test set is small.
+- A gap of 2 images on one test set is small; treat the two models as about equal.
+- The best k was 1, so kNN's probabilities are only 0 or 1. Its log loss and ROC-AUC are not comparable with
+  XGBoost's. Accuracy and F1 are comparable.
 - The photos share similar backgrounds and lighting. Accuracy on field photos has not been measured.
+
+### kNN has no epochs
+
+The assignment asks for at least 50 epochs for kNN. kNN has no weights to update, so it has no epochs: fitting only
+stores the training photos. It is instead run for **50 steps, k = 1 to 50**; every step is refitted and scored by
+grouped cross-validation and on the validation set. The chart is in the notebook, report and dashboard.
 
 ### Duplicate leaves
 
 The dataset holds many versions of the same leaf (copies, burst shots, rotations, zooms). A random split put a twin of
-304 of its 600 test images into training or validation. Photos are now grouped with ORB keypoints and RANSAC, and a
+311 of its 600 test images into training or validation. Photos are now grouped with ORB keypoints and RANSAC, and a
 group never crosses sets: 2,802 train, 599 validation, 599 test. Detection is automatic, so a few twins may remain.
 
 ### Training time
 
-25 min 27 s for the whole run (feature extraction, tuning, cross-validation, training, audit) on an Intel i7-8550U
-laptop with 8 threads, 31 GB RAM and no GPU.
+About 5 minutes for the whole run (feature extraction, duplicate grouping, XGBoost tuning and cross-validation, the
+kNN search and its 50 steps, audit) on an Intel i7-8550U laptop with 8 threads, 31 GB RAM and no GPU.
 
 ## How it works
 
-The photo goes through a frozen MobileNetV3-Small network (7×7×576). The RNN reads that map as 14 strips (7 rows and
-7 columns). XGBoost, KNN and the decision tree read one table of 626 numbers: the 576 network averages plus 50
-hand-made pixel measures. This is the app's own graph, with the RNN step opened:
+Each photo is measured the way a plant doctor would look at it: colour, spots, edges and texture. That gives one table
+of 96 numbers per photo: colour histograms and moments (47), greenness indices and the share of dark, white, brown,
+yellow and green pixels (8), edge and local-binary-pattern texture measures (14), and the average colour in a 3 × 3
+grid (27). kNN scales the numbers and lets the nearest training photos vote. XGBoost adds small decision trees one at a
+time, each fixing what is still wrong.
 
-![From leaf photo through features and four models to a verdict](docs/images/model-graph.png)
+![From leaf photo through features and two models to a verdict](docs/images/model-graph.png)
 
 ## The app
 
@@ -61,10 +71,10 @@ hand-made pixel measures. This is the app's own graph, with the RNN step opened:
 
 - **Live diagnosis**: pick a test leaf, upload or paste a photo; the model graph lights up step by step. Click any
   step for its real values, replay it slowly or one step at a time. Paint over a lesion and diagnose again.
-- **Inside the models**: the RNN reading strip by strip, XGBoost growing tree by tree, and a heatmap of the areas a
+- **Inside the models**: the neighbours that voted for kNN, XGBoost growing tree by tree, and a heatmap of the areas a
   model depends on.
-- **Training & results**, **Errors** and **Feature space**: training replay, confusion matrix drill-down and a 3D map
-  of the test leaves.
+- **Training & results**, **Errors** and **Feature space**: training replay (kNN 50 steps, XGBoost rounds), confusion
+  matrix drill-down and a 3D map of the test leaves.
 
 ![Inside the models](docs/images/inside-the-models.png)
 
@@ -81,13 +91,13 @@ hand-made pixel measures. This is the app's own graph, with the RNN step opened:
 
 <p>
   <img src="docs/slides/slide-01.png" width="49%" alt="Title slide">
-  <img src="docs/slides/slide-09.png" width="49%" alt="Head to head on the test set">
-  <img src="docs/slides/slide-04.png" width="49%" alt="Duplicate leaves in train and test">
-  <img src="docs/slides/slide-14.png" width="49%" alt="The live model graph">
+  <img src="docs/slides/slide-05.png" width="49%" alt="Duplicate leaves in train and test">
+  <img src="docs/slides/slide-09.png" width="49%" alt="How kNN works">
+  <img src="docs/slides/slide-15.png" width="49%" alt="Head to head on the test set">
 </p>
 
 <details>
-<summary>All 19 slides</summary>
+<summary>All 27 slides</summary>
 <p>
   <img src="docs/slides/slide-01.png" width="49%" alt="Slide 1">
   <img src="docs/slides/slide-02.png" width="49%" alt="Slide 2">
@@ -108,6 +118,14 @@ hand-made pixel measures. This is the app's own graph, with the RNN step opened:
   <img src="docs/slides/slide-17.png" width="49%" alt="Slide 17">
   <img src="docs/slides/slide-18.png" width="49%" alt="Slide 18">
   <img src="docs/slides/slide-19.png" width="49%" alt="Slide 19">
+  <img src="docs/slides/slide-20.png" width="49%" alt="Slide 20">
+  <img src="docs/slides/slide-21.png" width="49%" alt="Slide 21">
+  <img src="docs/slides/slide-22.png" width="49%" alt="Slide 22">
+  <img src="docs/slides/slide-23.png" width="49%" alt="Slide 23">
+  <img src="docs/slides/slide-24.png" width="49%" alt="Slide 24">
+  <img src="docs/slides/slide-25.png" width="49%" alt="Slide 25">
+  <img src="docs/slides/slide-26.png" width="49%" alt="Slide 26">
+  <img src="docs/slides/slide-27.png" width="49%" alt="Slide 27">
 </p>
 </details>
 
@@ -126,14 +144,10 @@ git clone https://github.com/MuhammadMaheem/phytoguard-mango-leaf-disease-detect
 cd phytoguard-mango-leaf-disease-detection
 ```
 
-**2. Install** (the second command picks the small CPU build of PyTorch)
+**2. Install**
 
 ```bash
 python3 -m venv .venv
-```
-
-```bash
-.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```
 
 ```bash
@@ -148,8 +162,7 @@ python3 -m venv .venv
 
 Open http://127.0.0.1:8000 and press **Guided demo**. Arrow keys move through it, Esc closes it, keys 1-5 switch tabs.
 
-The first start downloads the pretrained MobileNetV3 weights, so it needs internet once. After that the app works
-offline.
+The app works offline once installed; only retraining needs internet (to download the dataset).
 
 On Windows (not tested), create the environment with `python`, use `.venv\Scripts\pip` for the install steps and start with
 `.venv\Scripts\uvicorn app.main:app --port 8000`.
@@ -162,7 +175,7 @@ On Windows (not tested), create the environment with `python`, use `.venv\Script
 
 On a fresh clone two tests are skipped, because they need the file list that training creates.
 
-Train again from scratch (about 25 minutes on the laptop above; downloads the dataset if it is missing):
+Train again from scratch (about 5 minutes on the laptop above; downloads the dataset if it is missing):
 
 ```bash
 .venv/bin/python -m src.train_pipeline
@@ -186,7 +199,7 @@ separately from the PowerPoint file.
 | GET | `/api/metrics` | scores, curves, confusion matrices, timings, split audit |
 | GET | `/api/demo-images` | 16 unseen test leaves |
 | GET | `/api/diseases` | disease descriptions and advice |
-| POST | `/api/predict` | four-model diagnosis of an uploaded image (10 MB limit) |
+| POST | `/api/predict` | kNN and XGBoost diagnosis of an uploaded image (10 MB limit) |
 | POST | `/api/predict-demo/{demo_id}` | diagnosis of a bundled leaf |
 | POST | `/api/occlusion` | heatmap of image areas a model depends on |
 
@@ -195,15 +208,15 @@ separately from the PowerPoint file.
 | Path | Contents |
 |---|---|
 | `src/dataset.py`, `src/dedup.py` | download, duplicate grouping, split |
-| `src/features.py` | CNN features and hand-made measures |
-| `src/rnn_model.py` | BiGRU with attention and its training loop |
-| `src/train_pipeline.py` | tuning, cross-validation, training, evaluation, timing |
+| `src/features.py` | the 96 hand-made colour and texture measures |
+| `src/train_pipeline.py` | tuning, cross-validation, the kNN 50 steps, XGBoost, evaluation, timing |
 | `src/inference.py`, `src/disease_info.py` | prediction, explanations, advice text |
 | `app/main.py`, `app/static/` | FastAPI server and dashboard |
 | `artifacts/` | trained models, metrics and plots |
 | `demo_images/` | 16 test leaves used by the app |
+| `docs/` | slides as PDF and images, the study guide, README pictures |
 | `scripts/` | builds the notebook, figures, report, slides and zip |
-| `tests/` | split, epoch-count and API checks |
+| `tests/` | split, 50-step, no-neural-network and API checks |
 
 ## Credits and licences
 
@@ -213,7 +226,6 @@ separately from the PowerPoint file.
   through this [Kaggle copy](https://www.kaggle.com/datasets/aryashah2k/mango-leaf-disease-dataset). The leaf photos in
   `demo_images/`, the screenshots and the figures come from it and are for non-commercial use only. Some are resized,
   cropped or overlaid.
-- **Feature extractor**: MobileNetV3-Small with ImageNet weights, from torchvision.
 - **Charts**: [Plotly.js](https://github.com/plotly/plotly.js) (MIT).
 - **Typeface**: [Geist](https://github.com/vercel/geist-font) ([SIL Open Font License](app/static/fonts/Geist-OFL.txt)).
 - **Interface design method**: unslop by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0.

@@ -1,225 +1,177 @@
-"""Hybrid Deep-Visual + Botanical Handcrafted Feature Extractor for Plant Leaf Images.
+"""Hand-made image features for leaf photos (no neural network involved).
 
-Produces:
-  1. Tabular feature vector (626-d):
-       - 576-d MobileNetV3-Small global visual embedding
-       - 50-d domain-specific botanical color, vegetation index, and lesion texture descriptors
-  2. Spatial sequence tensor (14 x 576):
-       - 7 horizontal scan strips + 7 vertical scan strips from the 7x7 conv feature map,
-         designed specifically for Bidirectional GRU/LSTM (Spatial Vision-RNN) processing.
+Every photo becomes one row of numbers. Eight groups of measurements, computed with OpenCV and NumPy only:
+
+  color_hsv     32  hue / saturation / brightness histograms
+  color_lab      9  mean, spread and skew of the L, a, b channels
+  color_rgb      6  mean and spread of red, green, blue
+  vegetation     3  excess-green index (mean, spread) and green-red difference
+  spots          5  share of dark, white, brown, yellow and green pixels
+  edges          4  Laplacian variance, Sobel mean and spread, Canny edge density
+  texture_lbp   10  local binary pattern histogram (fine surface texture)
+  layout_grid   27  L, a, b means in a 3 x 3 grid (where on the leaf the colours sit)
+
+kNN and XGBoost both read this one table, so they are compared on identical inputs.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import os
+from multiprocessing import Pool
 from typing import Dict, List, Tuple
 
 import cv2
 import numpy as np
-import torch
 from PIL import Image
 from scipy.stats import skew
-from torchvision import models, transforms
 
 IMG_SIZE = 224
-DEEP_DIM = 576
-SEQ_LEN = 14  # 7 row scans + 7 column scans
+
+GROUP_SIZES: Dict[str, int] = {
+    "color_hsv": 32,
+    "color_lab": 9,
+    "color_rgb": 6,
+    "vegetation": 3,
+    "spots": 5,
+    "edges": 4,
+    "texture_lbp": 10,
+    "layout_grid": 27,
+}
+N_FEATURES = sum(GROUP_SIZES.values())
 
 
-def get_botanical_feature_names() -> List[str]:
-    """Return ordered human-readable names for the 50 handcrafted botanical features."""
+
+def _lbp_lookup() -> np.ndarray:
+    """Map each 8-bit pattern to one of 10 rotation-invariant 'uniform' classes."""
+    table = np.zeros(256, dtype=np.uint8)
+    for code in range(256):
+        bits = [(code >> i) & 1 for i in range(8)]
+        transitions = sum(bits[i] != bits[(i + 1) % 8] for i in range(8))
+        table[code] = sum(bits) if transitions <= 2 else 9
+    return table
+
+
+_LBP_TABLE = _lbp_lookup()
+
+
+def get_feature_names() -> List[str]:
+    """Names in the same order as the columns produced by `extract_features`."""
     names: List[str] = []
-    names.extend([f"hsv_hue_bin_{i:02d}" for i in range(16)])
-    names.extend([f"hsv_sat_bin_{i:02d}" for i in range(8)])
-    names.extend([f"hsv_val_bin_{i:02d}" for i in range(8)])
+    names += [f"hsv_hue_bin_{i:02d}" for i in range(16)]
+    names += [f"hsv_sat_bin_{i:02d}" for i in range(8)]
+    names += [f"hsv_val_bin_{i:02d}" for i in range(8)]
     for ch in ("L", "a", "b"):
-        names.extend([f"lab_{ch}_mean", f"lab_{ch}_std", f"lab_{ch}_skew"])
-    names.extend(
-        [
-            "veg_exg_mean",
-            "veg_exg_std",
-            "veg_ngrdi_mean",
-            "tex_laplacian_var",
-            "tex_sobel_mean",
-            "tex_sobel_std",
-            "tex_canny_density",
-            "lesion_dark_ratio",
-            "mildew_white_ratio",
-        ]
-    )
+        names += [f"lab_{ch}_mean", f"lab_{ch}_std", f"lab_{ch}_skew"]
+    for ch in ("R", "G", "B"):
+        names += [f"rgb_{ch}_mean", f"rgb_{ch}_std"]
+    names += ["veg_exg_mean", "veg_exg_std", "veg_ngrdi_mean"]
+    names += ["spot_dark_ratio", "spot_white_ratio", "spot_brown_ratio", "spot_yellow_ratio", "spot_green_ratio"]
+    names += ["edge_laplacian_var", "edge_sobel_mean", "edge_sobel_std", "edge_canny_density"]
+    names += [f"lbp_{i}" for i in range(10)]
+    for row in range(3):
+        for col in range(3):
+            names += [f"grid_r{row}c{col}_{ch}" for ch in ("L", "a", "b")]
     return names
 
 
-def get_all_feature_names() -> List[str]:
-    """Return all 626 feature names (576 deep + 50 botanical)."""
-    deep_names = [f"cnn_feat_{i:03d}" for i in range(DEEP_DIM)]
-    return deep_names + get_botanical_feature_names()
+def get_feature_groups() -> List[str]:
+    """Group label for every column, in the same order as `get_feature_names`."""
+    groups: List[str] = []
+    for group, size in GROUP_SIZES.items():
+        groups += [group] * size
+    return groups
 
 
-def extract_botanical_features(pil_img: Image.Image) -> Tuple[np.ndarray, Dict[str, float]]:
-    """Compute 50 botanical color, vegetation index, and lesion texture features."""
+def extract_features(pil_img: Image.Image) -> Tuple[np.ndarray, Dict[str, float]]:
+    """Return the feature row for one photo and a few readable measurements for the app."""
     rgb = np.array(pil_img.convert("RGB").resize((IMG_SIZE, IMG_SIZE), Image.BILINEAR))
-
-    # 1. HSV Color Histograms (32 features)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-    h_hist = cv2.calcHist([hsv], [0], None, [16], [0, 180]).flatten()
-    s_hist = cv2.calcHist([hsv], [1], None, [8], [0, 256]).flatten()
-    v_hist = cv2.calcHist([hsv], [2], None, [8], [0, 256]).flatten()
-    h_hist /= h_hist.sum() + 1e-8
-    s_hist /= s_hist.sum() + 1e-8
-    v_hist /= v_hist.sum() + 1e-8
-
-    # 2. CIELAB Color Moments (9 features)
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
-    lab_feats: List[float] = []
-    for c in range(3):
-        vals = lab[:, :, c].ravel()
-        lab_feats.append(float(np.mean(vals)))
-        lab_feats.append(float(np.std(vals)))
-        s_val = float(skew(vals)) if np.std(vals) > 1e-6 else 0.0
-        lab_feats.append(s_val)
-
-    # 3. Agronomic Vegetation Indices (3 features, stored with the texture block)
-    r = rgb[:, :, 0].astype(np.float32) / 255.0
-    g = rgb[:, :, 1].astype(np.float32) / 255.0
-    b = rgb[:, :, 2].astype(np.float32) / 255.0
-
-    exg = 2.0 * g - r - b  # Excess Green Index
-    ngrdi = (g - r) / (g + r + 1e-6)  # Normalized Green-Red Difference Index
-    exg_mean = float(np.mean(exg))
-    exg_std = float(np.std(exg))
-    ngrdi_mean = float(np.mean(ngrdi))
-
-    # 4. Lesion & Leaf Texture Descriptors (6 features)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+    # colour histograms
+    hist = [
+        cv2.calcHist([hsv], [0], None, [16], [0, 180]).ravel(),
+        cv2.calcHist([hsv], [1], None, [8], [0, 256]).ravel(),
+        cv2.calcHist([hsv], [2], None, [8], [0, 256]).ravel(),
+    ]
+    color_hsv = np.concatenate([h / (h.sum() + 1e-8) for h in hist])
+
+    # colour moments
+    color_lab = []
+    for c in range(3):
+        v = lab[:, :, c].ravel()
+        color_lab += [v.mean(), v.std(), float(skew(v)) if v.std() > 1e-6 else 0.0]
+    color_rgb = []
+    for c in range(3):
+        v = rgb[:, :, c].astype(np.float32).ravel() / 255.0
+        color_rgb += [v.mean(), v.std()]
+
+    # vegetation indices
+    r, g, b = (rgb[:, :, i].astype(np.float32) / 255.0 for i in range(3))
+    exg = 2.0 * g - r - b
+    ngrdi = (g - r) / (g + r + 1e-6)
+    vegetation = [exg.mean(), exg.std(), ngrdi.mean()]
+
+    # coloured spots
+    hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    dark = float(np.mean(val < 55))
+    white = float(np.mean((sat < 45) & (val > 180)))
+    brown = float(np.mean((hue >= 5) & (hue < 20) & (sat > 70) & (val > 40)))
+    yellow = float(np.mean((hue >= 20) & (hue < 35) & (sat > 70) & (val > 80)))
+    green = float(np.mean((hue >= 35) & (hue < 90) & (sat > 40)))
+    spots = [dark, white, brown, yellow, green]
+
+    # edges
+    sobel = np.hypot(cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3), cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3))
     laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var()) / 1000.0
-    sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
-    sobel_y = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
-    sobel_mag = np.hypot(sobel_x, sobel_y)
-    sobel_mean = float(np.mean(sobel_mag)) / 255.0
-    sobel_std = float(np.std(sobel_mag)) / 255.0
-    canny_density = float(np.mean(cv2.Canny(gray, 80, 180) > 0))
+    canny = float(np.mean(cv2.Canny(gray, 80, 180) > 0))
+    edges = [laplacian_var, sobel.mean() / 255.0, sobel.std() / 255.0, canny]
 
-    # Dark necrotic / sooty mould pixel ratio (low V in HSV)
-    dark_lesion_ratio = float(np.mean(hsv[:, :, 2] < 55))
-    # White powdery mildew pixel ratio (low S, high V in HSV)
-    white_mildew_ratio = float(np.mean((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 180)))
+    # local binary patterns: compare each pixel with its 8 neighbours
+    centre = gray[1:-1, 1:-1]
+    code = np.zeros_like(centre, dtype=np.uint8)
+    shifts = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]
+    for bit, (dy, dx) in enumerate(shifts):
+        neighbour = gray[1 + dy : gray.shape[0] - 1 + dy, 1 + dx : gray.shape[1] - 1 + dx]
+        code |= (neighbour >= centre).astype(np.uint8) << bit
+    lbp = np.bincount(_LBP_TABLE[code].ravel(), minlength=10).astype(np.float32)
+    lbp /= lbp.sum()
 
-    extra = np.array(
-        [
-            exg_mean,
-            exg_std,
-            ngrdi_mean,
-            laplacian_var,
-            sobel_mean,
-            sobel_std,
-            canny_density,
-            dark_lesion_ratio,
-            white_mildew_ratio,
-        ],
-        dtype=np.float32,
-    )
+    # where on the leaf the colours sit
+    step = IMG_SIZE // 3
+    grid = [
+        lab[y : y + step, x : x + step, c].mean()
+        for y in range(0, step * 3, step)
+        for x in range(0, step * 3, step)
+        for c in range(3)
+    ]
 
-    feat_vec = np.concatenate(
-        [h_hist, s_hist, v_hist, np.array(lab_feats, dtype=np.float32), extra]
+    vec = np.concatenate(
+        [color_hsv, color_lab, color_rgb, vegetation, spots, edges, lbp, grid]
     ).astype(np.float32)
+    assert vec.shape[0] == N_FEATURES
 
     telemetry = {
-        "excess_green_index": round(exg_mean, 4),
-        "ngrdi_chlorophyll": round(ngrdi_mean, 4),
-        "dark_lesion_pct": round(dark_lesion_ratio * 100.0, 2),
-        "white_mildew_pct": round(white_mildew_ratio * 100.0, 2),
-        "edge_density_pct": round(canny_density * 100.0, 2),
+        "excess_green_index": round(float(exg.mean()), 4),
+        "ngrdi_chlorophyll": round(float(ngrdi.mean()), 4),
+        "dark_lesion_pct": round(dark * 100.0, 2),
+        "white_mildew_pct": round(white * 100.0, 2),
+        "brown_spot_pct": round(brown * 100.0, 2),
+        "yellow_pct": round(yellow * 100.0, 2),
+        "edge_density_pct": round(canny * 100.0, 2),
         "texture_sharpness": round(laplacian_var, 4),
     }
-    return feat_vec, telemetry
+    return vec, telemetry
 
 
-class HybridLeafFeatureExtractor:
-    """Extracts both 626-d tabular embeddings and 14x576 spatial sequences on CPU."""
+def _extract_path(path: str) -> np.ndarray:
+    with Image.open(path) as im:
+        return extract_features(im)[0]
 
-    def __init__(self, device: str = "cpu") -> None:
-        self.device = torch.device(device)
-        weights = models.MobileNet_V3_Small_Weights.DEFAULT
-        backbone = models.mobilenet_v3_small(weights=weights)
-        self.conv_features = backbone.features.to(self.device).eval()
-        for p in self.conv_features.parameters():
-            p.requires_grad = False
 
-        self.transform = transforms.Compose(
-            [
-                transforms.Resize((IMG_SIZE, IMG_SIZE)),
-                transforms.ToTensor(),
-                transforms.Normalize(
-                    mean=[0.485, 0.456, 0.406],
-                    std=[0.229, 0.224, 0.225],
-                ),
-            ]
-        )
-
-    @torch.no_grad()
-    def extract_single(
-        self, pil_img: Image.Image
-    ) -> Tuple[np.ndarray, np.ndarray, Dict[str, float]]:
-        """Extract (tabular_626, spatial_seq_14x576, telemetry) for one PIL image."""
-        rgb_img = pil_img.convert("RGB")
-        botanical_vec, telemetry = extract_botanical_features(rgb_img)
-
-        tensor = self.transform(rgb_img).unsqueeze(0).to(self.device)
-        fmap = self.conv_features(tensor)  # [1, 576, 7, 7]
-
-        # Global average pooling -> [576]
-        global_emb = fmap.mean(dim=(2, 3)).squeeze(0).cpu().numpy().astype(np.float32)
-
-        # Row-wise scan [7, 576] + Column-wise scan [7, 576] -> [14, 576]
-        row_seq = fmap.mean(dim=3).squeeze(0).transpose(0, 1)  # [7, 576]
-        col_seq = fmap.mean(dim=2).squeeze(0).transpose(0, 1)  # [7, 576]
-        spatial_seq = (
-            torch.cat([row_seq, col_seq], dim=0).cpu().numpy().astype(np.float32)
-        )
-
-        tabular = np.concatenate([global_emb, botanical_vec]).astype(np.float32)
-        return tabular, spatial_seq, telemetry
-
-    @torch.no_grad()
-    def extract_batch_paths(
-        self, filepaths: List[str], batch_size: int = 64
-    ) -> Tuple[np.ndarray, np.ndarray]:
-        """Batch-extract tabular (N, 626) and spatial sequence (N, 14, 576) features."""
-        n = len(filepaths)
-        bot_dim = len(get_botanical_feature_names())
-        tabular_all = np.zeros((n, DEEP_DIM + bot_dim), dtype=np.float32)
-        seq_all = np.zeros((n, SEQ_LEN, DEEP_DIM), dtype=np.float32)
-
-        for start in range(0, n, batch_size):
-            end = min(start + batch_size, n)
-            batch_paths = filepaths[start:end]
-            tensors = []
-            botanical_batch = []
-
-            for fp in batch_paths:
-                with Image.open(Path(fp)) as im:
-                    rgb = im.convert("RGB")
-                    b_vec, _ = extract_botanical_features(rgb)
-                    botanical_batch.append(b_vec)
-                    tensors.append(self.transform(rgb))
-
-            batch_t = torch.stack(tensors, dim=0).to(self.device)
-            fmap = self.conv_features(batch_t)  # [B, 576, 7, 7]
-
-            global_emb = fmap.mean(dim=(2, 3)).cpu().numpy().astype(np.float32)
-            row_seq = fmap.mean(dim=3).transpose(1, 2)  # [B, 7, 576]
-            col_seq = fmap.mean(dim=2).transpose(1, 2)  # [B, 7, 576]
-            spatial_seq = (
-                torch.cat([row_seq, col_seq], dim=1).cpu().numpy().astype(np.float32)
-            )
-
-            tabular_all[start:end] = np.concatenate(
-                [global_emb, np.stack(botanical_batch, axis=0)], axis=1
-            )
-            seq_all[start:end] = spatial_seq
-
-            if end % 512 == 0 or end == n:
-                print(f"[Features] Extracted {end}/{n} images...")
-
-        return tabular_all, seq_all
+def extract_batch_paths(filepaths: List[str], workers: int = 0) -> np.ndarray:
+    """Feature matrix (N, N_FEATURES) for a list of image files, using all CPU cores."""
+    with Pool(workers or os.cpu_count() or 1) as pool:
+        rows = pool.map(_extract_path, filepaths, chunksize=32)
+    return np.stack(rows).astype(np.float32)

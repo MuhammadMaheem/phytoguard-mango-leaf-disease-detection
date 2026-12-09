@@ -3,12 +3,10 @@
 const Flow = (() => {
   const $ = (id) => document.getElementById(id);
   const DELAY = { slow: 1500, normal: 600 };
-  const LAST = 4;
-  const MODEL_NODES = { rnn: "RNN (BiGRU)", xgb: "XGBoost", knn: "KNN", tree: "Decision Tree" };
+  const LAST = 3;
+  const MODEL_NODES = { xgb: "XGBoost", knn: "kNN" };
   const EDGES = [
-    ["photo", "cnn"], ["photo", "hand"], ["cnn", "strips"], ["cnn", "table"], ["hand", "table"],
-    ["strips", "rnn"], ["table", "xgb"], ["table", "knn"], ["table", "tree"],
-    ["rnn", "verdict"], ["xgb", "verdict"], ["knn", "verdict"], ["tree", "verdict"],
+    ["photo", "hand"], ["hand", "xgb"], ["hand", "knn"], ["xgb", "verdict"], ["knn", "verdict"],
   ];
 
   let speed = "normal";
@@ -21,8 +19,9 @@ const Flow = (() => {
   const node = (name) => document.querySelector(`.pipe-node[data-node="${name}"]`);
   const stageOf = (name) => Number(node(name).dataset.stage);
   const percent = (value) => `${(value * 100).toFixed(1)}%`;
-  const verdictModel = (data) =>
-    data.models[state.activeDriver] || (state.activeDriver === "Ensemble" ? computeEnsembleModel(data.models) : data.models.XGBoost);
+  const verdictModel = (data) => data.models[state.activeDriver] || data.models[state.metrics.best_model];
+  const featureCount = () => state.metrics.features?.count ?? 96;
+  const groupCount = () => Object.keys(state.metrics.features?.groups || {}).length || 8;
 
   /* ---------- Edges ---------- */
   function drawEdges() {
@@ -59,10 +58,7 @@ const Flow = (() => {
     const chosen = verdictModel(data);
     const out = {
       photo: "224×224 pixels",
-      cnn: `7×7×576 · ${data.feature_extraction_ms.toFixed(0)} ms`,
-      hand: "50 pixel measures",
-      strips: "7 rows + 7 columns",
-      table: "576 + 50 = 626",
+      hand: `${featureCount()} numbers · ${groupCount()} groups · ${data.feature_extraction_ms.toFixed(0)} ms`,
       verdict: chosen.predicted_class,
     };
     for (const [key, name] of Object.entries(MODEL_NODES)) {
@@ -79,14 +75,13 @@ const Flow = (() => {
     if (stage < 0) return "Sending the photo to the models…";
     const { data, before } = shown;
     const steps = [
-      "1 of 5 · The photo is resized to 224×224 pixels",
-      "2 of 5 · A pretrained network reads shapes and textures; 50 measures come straight from the pixels",
-      "3 of 5 · The network's 7×7 map becomes two inputs: 14 strips and a table of 626 numbers",
-      "4 of 5 · The RNN reads the strips; XGBoost, KNN and the decision tree read the table",
+      "1 of 4 · The photo is resized to 224×224 pixels",
+      `2 of 4 · ${featureCount()} hand-made measures are computed from the pixels: colour, spots, edges and texture`,
+      "3 of 4 · XGBoost and kNN each read the same row of numbers",
     ];
     if (stage < LAST) return steps[stage];
     const chosen = verdictModel(data);
-    const lead = before ? "Painted leaf" : "5 of 5";
+    const lead = before ? "Painted leaf" : "4 of 4";
     return `${lead} · ${chosen.predicted_class} (${percent(chosen.confidence)}). A slowed replay of ${data.total_inference_ms.toFixed(0)} ms of real work; click a step for details`;
   }
 
@@ -109,7 +104,8 @@ const Flow = (() => {
       }
     });
     const done = stage === LAST;
-    $("pipe-models").textContent = done ? `${shown.data.consensus.agreement_count} of 4 agree` : "";
+    const c = shown?.data.consensus;
+    $("pipe-models").textContent = done && c ? (c.unanimous ? "Both models agree" : "The models disagree") : "";
     $("flow-caption").textContent = caption();
     markEdges();
     renderDetail();
@@ -120,7 +116,7 @@ const Flow = (() => {
     if (!shown) return ["Waiting", ["Choose a leaf to fill this step."]];
     const { data, before } = shown;
     const tel = data.botanical_telemetry;
-    const params = (model) => state.metrics.models[model].best_params;
+    const ex = data.explain;
     const modelLines = (model) => {
       const m = data.models[model];
       const lines = [`Top three: ${m.top_3.map((t) => `${t.class_name} ${percent(t.probability)}`).join(", ")}.`, `It took ${m.latency_ms.toFixed(2)} ms.`];
@@ -129,25 +125,15 @@ const Flow = (() => {
     };
     switch (name) {
       case "photo":
-        return ["Leaf photo", [`The photo (${data.source?.dimensions || "any size"}) is resized to 224×224 pixels before anything reads it.`]];
-      case "cnn":
-        return ["MobileNetV3, pretrained and frozen", [
-          "It turns the photo into a 7×7 grid with 576 numbers in each cell. It was not trained on these leaves.",
-          `Feature extraction for this leaf took ${data.feature_extraction_ms.toFixed(0)} ms.`]];
-      case "hand":
-        return ["50 hand-made measures", [
-          "Colour histograms and statistics, greenness indices, edges and lesion areas, measured from the pixels.",
-          `This leaf: excess green ${tel.excess_green_index}, dark lesion ${tel.dark_lesion_pct}%, white mildew ${tel.white_mildew_pct}%, edge density ${tel.edge_density_pct}%.`]];
-      case "strips":
-        return ["14 strips for the RNN", ["The 7×7 grid is averaged into 7 rows and 7 columns, read one after another as a 14-step sequence."]];
-      case "table":
-        return ["626-number table", ["576 averages from the network plus the 50 hand-made measures. XGBoost, KNN and the tree read this same row."]];
-      case "rnn": {
-        const att = data.explain.rnn_attention;
-        const peak = att.indexOf(Math.max(...att));
-        return ["RNN: 2-layer bidirectional GRU with attention", [
-          `Most attention went to step ${peak + 1} of 14 (${peak < 7 ? "row" : "column"} ${(peak % 7) + 1}), ${percent(att[peak])}.`,
-          ...modelLines(MODEL_NODES.rnn)]];
+        return ["Leaf photo", [`The photo (${data.source?.dimensions || "any size"}) is resized to 224×224 pixels before anything measures it.`]];
+      case "hand": {
+        const groups = Object.entries(state.metrics.features?.groups || {})
+          .map(([g, n]) => `${groupLabel(g)} ${n}`).join(", ");
+        return [`${featureCount()} hand-made features in ${groupCount()} groups`, [
+          "Colour histograms, Lab and RGB statistics, vegetation indices, spot ratios, edges, local texture and a 3×3 colour grid, all measured from the pixels. No neural network is involved.",
+          `Numbers per group: ${groups}.`,
+          `This leaf: excess green ${tel.excess_green_index}, green-red difference ${tel.ngrdi_chlorophyll}, dark spots ${tel.dark_lesion_pct}%, white mildew ${tel.white_mildew_pct}%, brown spots ${tel.brown_spot_pct}%, yellow ${tel.yellow_pct}%, edge density ${tel.edge_density_pct}%, texture sharpness ${tel.texture_sharpness}.`,
+          `Measuring them took ${data.feature_extraction_ms.toFixed(0)} ms. XGBoost and kNN read this same row.`]];
       }
       case "xgb": {
         const classes = state.metrics.dataset.classes;
@@ -155,21 +141,31 @@ const Flow = (() => {
           const i = probs.indexOf(Math.max(...probs));
           return `${classes[i]} ${percent(probs[i])}`;
         };
-        const rounds = data.explain.xgb_rounds;
+        const rounds = ex.xgb_rounds;
         return ["XGBoost: small trees added round by round", [
-          `After 1 round it leans to ${leader(data.explain.xgb_staged[0])}; after ${rounds.at(-1)} rounds, ${leader(data.explain.xgb_staged.at(-1))}.`,
-          ...modelLines(MODEL_NODES.xgb)]];
+          `After 1 round it leans to ${leader(ex.xgb_staged[0])}; after ${rounds.at(-1)} rounds, ${leader(ex.xgb_staged.at(-1))}.`,
+          ...modelLines("XGBoost")]];
       }
       case "knn": {
-        const k = params("KNN").knn__n_neighbors ?? params("KNN").n_neighbors;
-        return ["KNN: nearest training leaves", [`It finds the ${k} most similar training leaves and lets them vote, closer ones counting more.`, ...modelLines(MODEL_NODES.knn)]];
+        const near = ex.knn_neighbours;
+        const votes = Object.entries(ex.knn_votes).filter(([, share]) => share > 0).sort((a, b) => b[1] - a[1]);
+        const how = ex.knn_weights === "distance" ? "closer ones counting more" : "each counting one vote";
+        const first = `Nearest: ${near[0].class_name} at distance ${near[0].distance}`;
+        const span = near.length > 1 ? `; farthest of the ${ex.knn_k}: ${near.at(-1).class_name} at ${near.at(-1).distance}.` : ".";
+        return ["kNN: nearest training leaves vote", [
+          near.length > 1
+            ? `It finds the ${ex.knn_k} most similar training leaves and lets them vote, ${how}.`
+            : "It finds the single most similar training leaf (k = 1), and that leaf decides the answer.",
+          first + span,
+          `Vote shares: ${votes.map(([c, share]) => `${c} ${percent(share)}`).join(", ")}.`,
+          ...modelLines("kNN")]];
       }
-      case "tree":
-        return ["Decision tree: one chain of questions", [`A single tree, at most ${params("Decision Tree").max_depth} questions deep.`, ...modelLines(MODEL_NODES.tree)]];
       default: {
         const chosen = verdictModel(data);
-        const lines = [`${state.activeDriver === "Ensemble" ? "The average of all four models" : state.activeDriver} says ${chosen.predicted_class} with ${percent(chosen.confidence)} confidence.`,
-          `${data.consensus.agreement_count} of 4 models agree.`];
+        const c = data.consensus;
+        const lines = [`${state.activeDriver} says ${chosen.predicted_class} with ${percent(chosen.confidence)} confidence.`,
+          c.unanimous ? "Both models give the same answer."
+            : `The models disagree: ${Object.entries(data.models).map(([n, m]) => `${n} says ${m.predicted_class}`).join(", ")}.`];
         const truth = data.source?.ground_truth;
         if (truth && !before) lines.push(`The true label is ${truth}, so this answer is ${truth === chosen.predicted_class ? "correct" : "wrong"}.`);
         return ["Verdict", lines];

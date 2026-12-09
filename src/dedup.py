@@ -16,12 +16,17 @@ import numpy as np
 import pandas as pd
 
 MIN_INLIERS = 30  # ORB keypoints that must agree on one rotate/zoom/shift transform
-NEIGHBOURS = 8    # CNN-embedding nearest neighbours verified per image
+NEIGHBOURS = 40   # nearest neighbours in feature space that are verified per image
 
 
-def find_photo_groups(df: pd.DataFrame, deep_features: np.ndarray) -> Tuple[np.ndarray, int]:
-    """Return a group id per image; images showing the same photo/leaf share an id."""
-    unit = deep_features / (np.linalg.norm(deep_features, axis=1, keepdims=True) + 1e-9)
+def find_photo_groups(df: pd.DataFrame, features: np.ndarray) -> Tuple[np.ndarray, int]:
+    """Return a group id per image; images showing the same photo/leaf share an id.
+
+    `features` (one row per image) only proposes candidates: look-alike rows are checked
+    with ORB keypoints, and only a verified match joins two images into one group.
+    """
+    scaled = (features - features.mean(axis=0)) / (features.std(axis=0) + 1e-9)
+    unit = scaled / (np.linalg.norm(scaled, axis=1, keepdims=True) + 1e-9)
     similarity = unit @ unit.T
     np.fill_diagonal(similarity, -1.0)
 

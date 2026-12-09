@@ -1,4 +1,4 @@
-"""FastAPI Backend serving real-time 4-model plant disease inference & interactive dashboard."""
+"""FastAPI backend: live kNN and XGBoost leaf-disease predictions and the dashboard."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
 from src.disease_info import DISEASE_METADATA
-from src.inference import PlantDiseaseInferenceEngine
+from src.features import get_feature_names
+from src.inference import MODEL_NAMES, PlantDiseaseInferenceEngine
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
@@ -27,7 +28,6 @@ DEMO_DIR = PROJECT_ROOT / "demo_images"
 EMBEDDINGS_CACHE = ARTIFACTS_DIR / "embeddings.json"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-MODEL_NAMES = ["XGBoost", "RNN (BiGRU)", "KNN", "Decision Tree"]
 
 # One inference at a time: handlers run in a thread pool and share the same models.
 inference_lock = threading.Lock()
@@ -49,7 +49,7 @@ def _build_embeddings_payload(eng: PlantDiseaseInferenceEngine) -> Dict[str, Any
 
     df = pd.read_csv(manifest_path)
     npz = np.load(feat_path)
-    X_tab = npz["X_tab"]
+    X_tab = npz["X"]
 
     tr_mask = (df["split"] == "train").to_numpy()
     te_mask = (df["split"] == "test").to_numpy()
@@ -61,9 +61,10 @@ def _build_embeddings_payload(eng: PlantDiseaseInferenceEngine) -> Dict[str, Any
     te_df = df[te_mask].reset_index(drop=True)
     X_te = X_tab[te_mask]
     xgb_preds = eng.xgb_model.predict(X_te)
+    knn_preds = eng.knn_model.predict(X_te)
 
-    # Indices of botanical features inside the 626-d vector:
-    # 576 + 32 (HSV) + 9 (LAB) = 617 -> veg_exg_mean, 624 -> lesion_dark_ratio
+    names = get_feature_names()
+    exg_col, dark_col = names.index("veg_exg_mean"), names.index("spot_dark_ratio")
     points = []
     for idx, row in te_df.iterrows():
         points.append(
@@ -73,9 +74,10 @@ def _build_embeddings_payload(eng: PlantDiseaseInferenceEngine) -> Dict[str, Any
                 "z": round(float(coords[idx, 2]), 3),
                 "label": row["label_name"],
                 "xgb_pred": eng.class_names[int(xgb_preds[idx])],
+                "knn_pred": eng.class_names[int(knn_preds[idx])],
                 "filename": row["filename"],
-                "exg": round(float(X_te[idx, 617]), 3),
-                "dark_pct": round(float(X_te[idx, 624] * 100.0), 1),
+                "exg": round(float(X_te[idx, exg_col]), 3),
+                "dark_pct": round(float(X_te[idx, dark_col] * 100.0), 1),
             }
         )
 
@@ -100,12 +102,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="PhytoGuard AI — MangoLeafBD Multi-Model Plant Pathology Studio",
-    description=(
-        "Production-grade real-time plant leaf disease classification comparing "
-        "XGBoost, Spatial BiGRU+Attention RNN, KNN, and Pruned Decision Tree."
-    ),
-    version="3.0.0",
+    title="PhytoGuard: mango leaf disease detection",
+    description="Live leaf-disease classification comparing kNN and XGBoost on hand-made image features.",
+    version="4.0.0",
     lifespan=lifespan,
 )
 
@@ -132,7 +131,7 @@ async def serve_dashboard():
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "version": "3.0.0",
+        "version": "4.0.0",
         "models_loaded": engine is not None,
         "available_models": MODEL_NAMES,
         "demo_images_count": len(demo_manifest),

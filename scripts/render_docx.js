@@ -77,7 +77,7 @@ const names = authors.map((line) => line.split("  ·  ")[0]).join(", ");
 const doc = new d.Document({
   creator: names,
   lastModifiedBy: names,
-  title: "RNN vs XGBoost for mango leaf disease classification",
+  title: "kNN vs XGBoost for mango leaf disease classification",
   styles: {
     default: { document: { run: { font: "Calibri", size: 22 } } },
     paragraphStyles: [

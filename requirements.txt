@@ -1,8 +1,6 @@
 kagglehub>=1.0.0
 xgboost==3.4.1  # pinned: the saved models were written with this version
 scikit-learn==1.9.1  # pinned: the saved models were written with this version
-torch>=2.5.0
-torchvision>=0.20.0
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 python-multipart>=0.0.12

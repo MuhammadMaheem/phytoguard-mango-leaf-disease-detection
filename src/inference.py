@@ -1,4 +1,4 @@
-"""Real-time Multi-Model Plant Disease Inference Engine."""
+"""Loads the trained XGBoost and kNN models and classifies one leaf photo at a time."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ from typing import Any, Dict, List
 
 import joblib
 import numpy as np
-import torch
 from PIL import Image
 
 from src.disease_info import get_disease_info
-from src.features import HybridLeafFeatureExtractor
-from src.rnn_model import SpatialLeafBiGRU, predict_proba_rnn
+from src.features import extract_features
+
+MODEL_NAMES = ["XGBoost", "kNN"]
 
 
 class PlantDiseaseInferenceEngine:
-    """Loads all 4 trained models and performs real-time plant leaf classification."""
+    """Real-time classification with both assigned models."""
 
     def __init__(self, artifacts_dir: Path) -> None:
         self.artifacts_dir = artifacts_dir
@@ -33,102 +33,48 @@ class PlantDiseaseInferenceEngine:
         self.class_names: List[str] = self.metrics["dataset"]["classes"]
         self.best_model_name: str = self.metrics["best_model"]
 
-        # Load hybrid feature extractor
-        self.extractor = HybridLeafFeatureExtractor(device="cpu")
-
-        # Load tabular models
         self.xgb_model = joblib.load(artifacts_dir / "xgb_model.joblib")
         self.knn_model = joblib.load(artifacts_dir / "knn_model.joblib")
-        self.dt_model = joblib.load(artifacts_dir / "dt_model.joblib")
+        # Label of every training photo, so a neighbour index can be turned into a class name.
+        self.knn_train_labels = np.load(artifacts_dir / "knn_train_labels.npy")
+        self.models = {"XGBoost": self.xgb_model, "kNN": self.knn_model}
 
-        # Load PyTorch Spatial BiGRU RNN
-        rnn_ckpt = torch.load(artifacts_dir / "rnn_model.pt", map_location="cpu", weights_only=True)
-        self.rnn_model = SpatialLeafBiGRU(
-            input_dim=int(rnn_ckpt["input_dim"]),
-            num_classes=int(rnn_ckpt["num_classes"]),
-        )
-        self.rnn_model.load_state_dict(rnn_ckpt["state_dict"])
-        self.rnn_model.eval()
-        norm_npz = np.load(artifacts_dir / "rnn_norm.npz")
-        self.rnn_norm = {"mean": norm_npz["mean"], "std": norm_npz["std"]}
-
-    def _format_model_result(
-        self, probs: np.ndarray, latency_ms: float
-    ) -> Dict[str, Any]:
+    def _format_model_result(self, probs: np.ndarray, latency_ms: float) -> Dict[str, Any]:
         top_idx = int(np.argmax(probs))
         sorted_indices = np.argsort(probs)[::-1]
-        prob_map = {
-            self.class_names[i]: round(float(probs[i]), 4)
-            for i in sorted_indices
-        }
-        top3 = [
-            {
-                "class_name": self.class_names[i],
-                "probability": round(float(probs[i]), 4),
-            }
-            for i in sorted_indices[:3]
-        ]
         return {
             "predicted_class": self.class_names[top_idx],
             "confidence": round(float(probs[top_idx]), 4),
             "latency_ms": round(float(latency_ms), 2),
-            "top_3": top3,
-            "probabilities": prob_map,
+            "top_3": [
+                {"class_name": self.class_names[i], "probability": round(float(probs[i]), 4)}
+                for i in sorted_indices[:3]
+            ],
+            "probabilities": {self.class_names[i]: round(float(probs[i]), 4) for i in sorted_indices},
         }
 
     def predict_image(self, pil_img: Image.Image) -> Dict[str, Any]:
-        """Run end-to-end real-time feature extraction and 4-model inference."""
+        """Extract features once, then run both models."""
         t_feat = time.perf_counter()
-        tabular, spatial_seq, telemetry = self.extractor.extract_single(pil_img)
+        features, telemetry = extract_features(pil_img)
         feat_ms = (time.perf_counter() - t_feat) * 1000.0
-
-        X_tab = tabular.reshape(1, -1)
-        X_seq = spatial_seq.reshape(1, spatial_seq.shape[0], spatial_seq.shape[1])
+        X = features.reshape(1, -1)
 
         predictions: Dict[str, Any] = {}
+        for name, model in self.models.items():
+            t0 = time.perf_counter()
+            probs = model.predict_proba(X)[0]
+            predictions[name] = self._format_model_result(probs, (time.perf_counter() - t0) * 1000.0)
 
-        # 1. XGBoost
-        t0 = time.perf_counter()
-        xgb_probs = self.xgb_model.predict_proba(X_tab)[0]
-        predictions["XGBoost"] = self._format_model_result(
-            xgb_probs, (time.perf_counter() - t0) * 1000.0
-        )
+        votes = Counter(v["predicted_class"] for v in predictions.values())
+        consensus_class, consensus_count = votes.most_common(1)[0]
 
-        # 2. Spatial BiGRU RNN
-        t0 = time.perf_counter()
-        rnn_probs = predict_proba_rnn(self.rnn_model, X_seq, self.rnn_norm)[0]
-        predictions["RNN (BiGRU)"] = self._format_model_result(
-            rnn_probs, (time.perf_counter() - t0) * 1000.0
-        )
-
-        # 3. KNN
-        t0 = time.perf_counter()
-        knn_probs = self.knn_model.predict_proba(X_tab)[0]
-        predictions["KNN"] = self._format_model_result(
-            knn_probs, (time.perf_counter() - t0) * 1000.0
-        )
-
-        # 4. Decision Tree
-        t0 = time.perf_counter()
-        dt_probs = self.dt_model.predict_proba(X_tab)[0]
-        predictions["Decision Tree"] = self._format_model_result(
-            dt_probs, (time.perf_counter() - t0) * 1000.0
-        )
-
-        # Consensus analysis
-        votes = [v["predicted_class"] for v in predictions.values()]
-        vote_counts = Counter(votes)
-        consensus_class, consensus_count = vote_counts.most_common(1)[0]
-
-        # Primary prediction uses the model that scored best on the validation split
-        primary_model = self.best_model_name
-        primary_pred = predictions[primary_model]["predicted_class"]
-        primary_conf = predictions[primary_model]["confidence"]
-
+        # The primary prediction comes from the model that scored best on the validation split.
+        primary = self.best_model_name
         return {
-            "primary_model": primary_model,
-            "primary_prediction": primary_pred,
-            "primary_confidence": primary_conf,
+            "primary_model": primary,
+            "primary_prediction": predictions[primary]["predicted_class"],
+            "primary_confidence": predictions[primary]["confidence"],
             "consensus": {
                 "class_name": consensus_class,
                 "agreement_count": consensus_count,
@@ -136,36 +82,46 @@ class PlantDiseaseInferenceEngine:
                 "unanimous": consensus_count == len(predictions),
             },
             "feature_extraction_ms": round(feat_ms, 2),
-            "total_inference_ms": round(
-                feat_ms + sum(v["latency_ms"] for v in predictions.values()), 2
-            ),
+            "total_inference_ms": round(feat_ms + sum(v["latency_ms"] for v in predictions.values()), 2),
             "botanical_telemetry": telemetry,
-            "explain": self.explain(X_tab, X_seq),
-            "disease_info": get_disease_info(primary_pred),
+            "explain": self.explain(X),
+            "disease_info": get_disease_info(predictions[primary]["predicted_class"]),
             "models": predictions,
         }
 
     # ------------------------------------------------------------------
     # Explanations used by the interactive dashboard
     # ------------------------------------------------------------------
-    def explain(self, X_tab: np.ndarray, X_seq: np.ndarray, checkpoints: int = 40) -> Dict[str, Any]:
-        """RNN attention per scan step and XGBoost probabilities as trees are added."""
-        normed = ((X_seq - self.rnn_norm["mean"]) / self.rnn_norm["std"]).astype(np.float32)
-        with torch.no_grad():
-            _, weights = self.rnn_model.forward_with_attention(torch.from_numpy(normed))
+    def explain(self, X: np.ndarray, checkpoints: int = 40) -> Dict[str, Any]:
+        """kNN: the neighbours that voted. XGBoost: probabilities as trees are added."""
+        scaler, knn = self.knn_model.named_steps["scaler"], self.knn_model.named_steps["knn"]
+        distances, indices = knn.kneighbors(scaler.transform(X))
+        neighbours = [
+            {"class_name": self.class_names[int(self.knn_train_labels[i])], "distance": round(float(d), 3)}
+            for d, i in zip(distances[0], indices[0])
+        ]
+        # Each neighbour's vote counts 1 (uniform) or 1 / distance (distance-weighted).
+        weighted = knn.weights == "distance"
+        tally: Dict[str, float] = {name: 0.0 for name in self.class_names}
+        for n in neighbours:
+            tally[n["class_name"]] += 1.0 / max(n["distance"], 1e-9) if weighted else 1.0
+        total = sum(tally.values()) or 1.0
 
         best = getattr(self.xgb_model, "best_iteration", None)
-        total = (best + 1) if best is not None else self.xgb_model.get_booster().num_boosted_rounds()
-        rounds = sorted({int(round(v)) for v in np.geomspace(1, total, checkpoints)})
-        staged = [self.xgb_model.predict_proba(X_tab, iteration_range=(0, r))[0] for r in rounds]
+        total_rounds = (best + 1) if best is not None else self.xgb_model.get_booster().num_boosted_rounds()
+        rounds = sorted({int(round(v)) for v in np.geomspace(1, total_rounds, checkpoints)})
+        staged = [self.xgb_model.predict_proba(X, iteration_range=(0, r))[0] for r in rounds]
         return {
-            "rnn_attention": [round(float(w), 4) for w in weights[0].tolist()],
+            "knn_k": int(knn.n_neighbors),
+            "knn_weights": knn.weights,
+            "knn_neighbours": neighbours,
+            "knn_votes": {name: round(value / total, 4) for name, value in tally.items()},
             "xgb_rounds": rounds,
             "xgb_staged": [[round(float(p), 4) for p in probs] for probs in staged],
         }
 
     def occlusion_map(self, pil_img: Image.Image, model_name: str, grid: int = 7) -> Dict[str, Any]:
-        """Slide a 3x3-tile patch over the leaf; score each tile by how far the predicted class falls when the patch is centred on it."""
+        """Hide a 3x3-tile patch around each tile; score each tile by how far the predicted class falls."""
         base = pil_img.convert("RGB").resize((224, 224), Image.BILINEAR)
         fill = tuple(int(v) for v in np.asarray(base).reshape(-1, 3).mean(axis=0))
         step = 224 // grid
@@ -178,15 +134,8 @@ class PlantDiseaseInferenceEngine:
                 tile.paste(fill, box)
                 variants.append(tile)
 
-        extracted = [self.extractor.extract_single(v) for v in variants]
-        X_tab = np.stack([e[0] for e in extracted])
-        X_seq = np.stack([e[1] for e in extracted])
-        if model_name == "RNN (BiGRU)":
-            probs = predict_proba_rnn(self.rnn_model, X_seq, self.rnn_norm)
-        else:
-            tabular = {"XGBoost": self.xgb_model, "KNN": self.knn_model, "Decision Tree": self.dt_model}
-            probs = tabular[model_name].predict_proba(X_tab)
-
+        X = np.stack([extract_features(v)[0] for v in variants])
+        probs = self.models[model_name].predict_proba(X)
         target = int(np.argmax(probs[0]))
         drops = np.clip(probs[0, target] - probs[1:, target], 0.0, None).reshape(grid, grid)
         return {

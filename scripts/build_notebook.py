@@ -13,21 +13,21 @@ from pathlib import Path
 import nbformat as nbf
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ["__init__", "dataset", "dedup", "features", "rnn_model", "disease_info", "inference", "train_pipeline"]
+MODULES = ["__init__", "dataset", "dedup", "features", "disease_info", "inference", "train_pipeline"]
 
-INTRO = """# Mango Leaf Disease Classification: RNN vs XGBoost
+INTRO = """# Mango Leaf Disease Classification: kNN vs XGBoost
 **Machine Learning Theory, Assignment 3**
 
 Dataset: [MangoLeafBD](https://www.kaggle.com/datasets/aryashah2k/mango-leaf-disease-dataset), 4,000 images, 8 classes.
 
-* **RNN**: 2-layer bidirectional GRU with attention, trained for **50 epochs**.
-* **XGBoost**: gradient-boosted trees on 626 features.
-* KNN and a Decision Tree are included as extra baselines.
+* Both models read the same **96 hand-made colour and texture numbers** per photo (OpenCV and NumPy, no neural network).
+* **kNN**: k-nearest neighbours. kNN has no training epochs, so it is run for **50 steps, k = 1 to 50**; every step is scored by cross-validation and on the validation set.
+* **XGBoost**: gradient-boosted trees, tuned on the validation set.
 
 The split is **grouped by source photo**, so copies, zooms and rotations of one leaf never
 appear in both training and test.
 
-**On Kaggle:** turn **Internet ON** (Settings) for the pretrained MobileNetV3 weights, then *Run All*."""
+**On Kaggle:** turn **Internet ON** (Settings) so the dataset can be downloaded, then *Run All*."""
 
 
 def main() -> None:
@@ -39,25 +39,30 @@ def main() -> None:
         cells.append(code(f"%%writefile src/{name}.py\n{source}"))
 
     cells += [
-        md("## 2. Train\nFeature extraction, leak-free split, hyperparameter search, cross-validation, "
-           "50 RNN epochs and evaluation. Per-stage times are recorded."),
+        md("## 2. Train\nFeature extraction, leak-free split, XGBoost tuning, the kNN search and its 50 steps "
+           "(k = 1 to 50), cross-validation and evaluation. Per-stage times are recorded."),
         code("from pathlib import Path\nfrom src.train_pipeline import run_training_pipeline\n\n"
              "metrics = run_training_pipeline(Path.cwd())"),
-        md("## 3. RNN vs XGBoost, with extra baselines (held-out test set)"),
+        md("## 3. kNN vs XGBoost (held-out test set)"),
         code("import pandas as pd\n\n"
              "keys = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'roc_auc_macro', 'log_loss',\n"
              "        'cv_accuracy_mean', 'train_time_sec', 'single_latency_ms']\n"
              "pd.DataFrame({m: {k: v[k] for k in keys} for m, v in metrics['models'].items()}).T"),
-        md("## 4. Training time on this machine"),
+        md("## 4. The kNN 50 steps\nkNN has no epochs. Each step is one value of k."),
+        code("sweep = pd.DataFrame({key: metrics['training_curves']['knn'][key]\n"
+             "                      for key in ['k', 'cv_acc', 'val_acc', 'val_f1']})\n"
+             "print('chosen k:', metrics['training_curves']['knn']['best_k'])\n"
+             "sweep.set_index('k')"),
+        md("## 5. Training time on this machine"),
         code("print(metrics['machine'])\npd.Series(metrics['timings_sec'], name='seconds').to_frame()"),
-        md("## 5. How much did leakage matter?"),
+        md("## 6. How much did leakage matter?"),
         code("metrics['split_audit']"),
-        md("## 6. Curves, confusion matrices and feature importance"),
+        md("## 7. Curves, confusion matrices and feature importance"),
         code("from IPython.display import Image, display\n\n"
              "for name in ['training_curves', 'model_comparison', 'confusion_matrices', 'roc_curves',\n"
              "             'feature_importance', 'embedding_pca']:\n"
              "    display(Image(f'artifacts/plots/{name}.png', width=950))"),
-        md("## 7. Inference on unseen leaves"),
+        md("## 8. Inference on unseen leaves"),
         code("import json\nfrom PIL import Image as PILImage\nfrom src.inference import PlantDiseaseInferenceEngine\n\n"
              "engine = PlantDiseaseInferenceEngine(Path('artifacts'))\n"
              "rows = []\n"

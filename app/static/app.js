@@ -1,4 +1,4 @@
-/* PhytoGuard: diagnosis, results, error and feature-space views.
+/* PhytoGuard: diagnosis, results, error and feature-space views for kNN and XGBoost.
    lab.js adds the experiments; flow.js draws the model graph. */
 
 const escapeHtml = (value) =>
@@ -10,18 +10,31 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 let predictionSeq = 0;
 let imageSeq = 0;
 
-const MODEL_ORDER = ["XGBoost", "RNN (BiGRU)", "KNN", "Decision Tree"];
+const MODEL_ORDER = ["XGBoost", "kNN"];
+
+/* Names shown for the feature groups in metrics.feature_importance and metrics.features. */
+const GROUP_LABELS = {
+  color_hsv: "Colour HSV",
+  color_lab: "Colour Lab",
+  color_rgb: "Colour RGB",
+  vegetation: "Vegetation",
+  spots: "Spots",
+  edges: "Edges",
+  texture_lbp: "Texture LBP",
+  layout_grid: "Colour layout",
+};
+const groupLabel = (group) => GROUP_LABELS[group] || group;
 
 /* One palette per theme. Colour means a model, a disease class, or right/wrong. */
 const PALETTES = {
   light: {
-    models: ["#1f6b40", "#2c5c94", "#8a5a12", "#654f8c"],
+    models: ["#1f6b40", "#2c5c94"],
     classes: ["#a8433b", "#a8611f", "#87701c", "#7d3b35", "#654f8c", "#1f6b40", "#2c5c94", "#5f5f66"],
     good: "#1f6b40", bad: "#b3352f", warn: "#8a5a12", info: "#2c5c94", neutral: "#a1a1a6",
     text: "#27272a", grid: "#e7e7ea", goodRgb: "31, 107, 64", badRgb: "179, 53, 47",
   },
   dark: {
-    models: ["#74d3a0", "#8cbcf2", "#ecba6c", "#c3ade9"],
+    models: ["#74d3a0", "#8cbcf2"],
     classes: ["#ee8a83", "#eda15f", "#d9c05c", "#d98078", "#c3ade9", "#74d3a0", "#8cbcf2", "#b4b4bb"],
     good: "#74d3a0", bad: "#f2807a", warn: "#ecba6c", info: "#8cbcf2", neutral: "#7a7a82",
     text: "#d4d4d8", grid: "#34343a", goodRgb: "116, 211, 160", badRgb: "242, 128, 122",
@@ -34,7 +47,6 @@ let palette = PALETTES.light;
 function applyPalette(theme) {
   palette = PALETTES[theme];
   MODEL_ORDER.forEach((name, i) => (MODEL_COLORS[name] = palette.models[i]));
-  MODEL_COLORS.Ensemble = palette.good;
   CLASS_PALETTE.splice(0, CLASS_PALETTE.length, ...palette.classes);
 }
 applyPalette("light");
@@ -165,6 +177,7 @@ function initThemeToggle() {
     if (state.currentDiagnosis) renderDiagnosisBench();
     if (state.activeTab === "benchmarks" && state.metrics) renderBenchmarkCharts();
     if (state.activeTab === "explorer" && state.metrics) renderExplorerCharts();
+    window.Lab?.onTheme();
   });
 }
 
@@ -212,6 +225,7 @@ async function bootstrapStudio() {
     document.getElementById("demo-count-chip").textContent = `${state.demoImages.length} leaves`;
     state.activeDriver = state.metrics.best_model;
     syncDriverButtons();
+    describeFeatures();
 
     renderDemoFilters();
     renderDemoGallery();
@@ -226,6 +240,15 @@ async function bootstrapStudio() {
     console.error("Studio bootstrap error:", err);
     showToast("Could not connect to FastAPI inference backend.", true);
   }
+}
+
+/* Texts that quote the number of features come from metrics.features, never from a literal. */
+function describeFeatures() {
+  const f = state.metrics.features || {};
+  const n = f.count ?? "the";
+  document.getElementById("telemetry-desc").textContent =
+    `Measured from the pixels; these 8 readings come from the ${n} hand-made features`;
+  document.getElementById("pca-desc").textContent = `PCA of the ${n} hand-made features. Drag to rotate`;
 }
 
 /* ---------------- Upload, Clipboard & Spectral Microscope ---------------- */
@@ -626,26 +649,7 @@ function syncDriverButtons() {
   });
 }
 
-function computeEnsembleModel(modelsMap) {
-  const classes = state.metrics.dataset.classes;
-  const avgProbs = {};
-  classes.forEach((c) => {
-    avgProbs[c] =
-      MODEL_ORDER.reduce((sum, m) => sum + (modelsMap[m].probabilities[c] || 0), 0) /
-      MODEL_ORDER.length;
-  });
-  const sorted = Object.entries(avgProbs).sort((a, b) => b[1] - a[1]);
-  return {
-    predicted_class: sorted[0][0],
-    confidence: sorted[0][1],
-    latency_ms: MODEL_ORDER.reduce((s, m) => s + modelsMap[m].latency_ms, 0),
-    top_3: sorted.slice(0, 3).map(([class_name, probability]) => ({ class_name, probability })),
-    probabilities: Object.fromEntries(sorted),
-  };
-}
-
 function applyDiagnosisResult(data, previewUrl) {
-  data.models["Ensemble"] = computeEnsembleModel(data.models);
   data.previewUrl = previewUrl;
   state.currentDiagnosis = data;
 
@@ -667,13 +671,12 @@ function renderDiagnosisBench() {
   const data = state.currentDiagnosis;
   if (!data) return;
 
-  const activeObj = data.models[state.activeDriver] || data.models["XGBoost"];
+  const activeObj = data.models[state.activeDriver] || data.models[state.metrics.best_model];
   const predClass = activeObj.predicted_class;
   const predConf = activeObj.confidence;
   const info = state.diseases[predClass] || data.disease_info;
 
-  document.getElementById("verdict-eyebrow").textContent =
-    state.activeDriver === "Ensemble" ? "Average of all four models" : `${state.activeDriver} says`;
+  document.getElementById("verdict-eyebrow").textContent = `${state.activeDriver} says`;
   const title = document.getElementById("verdict-disease");
   title.textContent = predClass;
   title.classList.remove("swap");
@@ -686,10 +689,11 @@ function renderDiagnosisBench() {
   window.Flow?.setDriver();
 
   const c = data.consensus;
+  const agreement = c.unanimous
+    ? `Both models agree (${escapeHtml(c.class_name)})`
+    : `The models disagree: ${MODEL_ORDER.map((n) => `${n} ${escapeHtml(data.models[n].predicted_class)}`).join(", ")}`;
   let badgesHtml = `
-    <span class="badge ${c.unanimous ? "badge-emerald" : "badge-amber"}">
-      ${c.agreement_count}/${c.total_models} models agree (${c.class_name})
-    </span>
+    <span class="badge ${c.unanimous ? "badge-emerald" : "badge-amber"}">${agreement}</span>
     <span class="badge badge-cyan">Severity: ${info.severity}</span>
   `;
   if (data.source?.ground_truth) {
@@ -752,11 +756,13 @@ function renderDiagnosisBench() {
 
   const tel = data.botanical_telemetry;
   const gauges = [
-    ["Excess Green (ExG)", tel.excess_green_index],
-    ["Chlorophyll (NGRDI)", tel.ngrdi_chlorophyll],
-    ["Dark lesion area", `${tel.dark_lesion_pct}%`],
-    ["White mildew area", `${tel.white_mildew_pct}%`],
-    ["Canny edge density", `${tel.edge_density_pct}%`],
+    ["Excess green", tel.excess_green_index],
+    ["Green-red (NGRDI)", tel.ngrdi_chlorophyll],
+    ["Dark spots", `${tel.dark_lesion_pct}%`],
+    ["White mildew", `${tel.white_mildew_pct}%`],
+    ["Brown spots", `${tel.brown_spot_pct}%`],
+    ["Yellow", `${tel.yellow_pct}%`],
+    ["Edge density", `${tel.edge_density_pct}%`],
     ["Texture sharpness", tel.texture_sharpness],
   ];
   document.getElementById("telemetry-grid").innerHTML = gauges
@@ -902,7 +908,7 @@ function renderLeaderboardRows() {
     .map((r) => {
       const col = MODEL_COLORS[r.name];
       const paramsStr = Object.entries(r.best_params)
-        .map(([k, v]) => escapeHtml(`${k.replace("knn__", "")}=${v}`))
+        .map(([k, v]) => escapeHtml(`${k}=${v}`))
         .join(", ");
       return `
         <tr>
@@ -979,45 +985,53 @@ function renderBenchmarkCharts() {
   renderSplitAudit();
 }
 
-/* `progress` (0..1) draws only the first part of training, for the replay. */
+/* `progress` (0..1) draws only the first part of training, for the replay.
+   kNN has no epochs: its 50 steps are the values k = 1 ... 50. */
 function renderTrainingCurves(progress = 1) {
-  const { xgboost: xgb, rnn } = state.metrics.training_curves;
+  const { xgboost: xgb, knn } = state.metrics.training_curves;
   const nR = Math.max(1, Math.round(xgb.val_mlogloss.length * progress));
-  const nE = Math.max(1, Math.round(rnn.val_loss.length * progress));
+  const nK = Math.max(1, Math.round(knn.k.length * progress));
   const upTo = (arr, n) => arr.slice(0, n);
   const index = (n) => Array.from({ length: n }, (_, i) => i + 1);
   const line = (name, x, y, color, extra = {}) => ({
     name, x, y, type: "scatter", mode: "lines", line: { color, width: 2.4 }, ...extra,
   });
   const top = (...arrays) => Math.max(...arrays.map((a) => Math.max(...a))) * 1.05;
-  const minAcc = Math.min(...rnn.val_acc) * 100;
+  const pct = (arr) => arr.map((v) => +(v * 100).toFixed(2));
   const last = (arr, n) => arr[n - 1];
+  const done = nK === knn.k.length;
 
-  document.getElementById("rnn-chart-title").textContent =
-    `RNN · epoch ${nE} of ${rnn.val_loss.length} · validation accuracy ${(last(rnn.val_acc, nE) * 100).toFixed(2)}%`;
-  document.getElementById("xgb-chart-title").textContent =
-    `XGBoost · round ${nR} of ${xgb.val_mlogloss.length} · validation log loss ${last(xgb.val_mlogloss, nR).toFixed(3)}`;
+  document.getElementById("knn-chart-status").textContent =
+    `· k = ${knn.k[nK - 1]} · validation accuracy ${(last(knn.val_acc, nK) * 100).toFixed(2)}%`;
+  document.getElementById("xgb-chart-status").textContent =
+    `· round ${nR} of ${xgb.val_mlogloss.length} · validation log loss ${last(xgb.val_mlogloss, nR).toFixed(3)}`;
   document.getElementById("replay-desc").textContent =
-    `RNN: ${rnn.val_loss.length} epochs (weights kept from epoch ${rnn.best_epoch}). XGBoost: ${xgb.val_mlogloss.length} boosting rounds.`;
+    `kNN: ${knn.k.length} steps, k = ${knn.k[0]} to ${knn.k.at(-1)} (${knn.weights} weights, ${knn.metric} distance). ` +
+    `XGBoost: ${xgb.val_mlogloss.length} boosting rounds.`;
 
-  Plotly.react(
-    "plot-rnn-curve",
-    [
-      line("Train loss", index(nE), upTo(rnn.train_loss, nE), palette.info),
-      line("Validation loss", index(nE), upTo(rnn.val_loss, nE), palette.bad),
-      line("Validation accuracy (%)", index(nE), upTo(rnn.val_acc, nE).map((v) => +(v * 100).toFixed(2)), palette.good,
-        { yaxis: "y2", line: { color: palette.good, width: 2.2, dash: "dot" } }),
-    ],
-    plotlyThemeLayout({
-      hovermode: "x unified",
-      margin: { l: 50, r: 52, t: 30, b: 42 },
-      xaxis: { title: "Epoch", range: [0, rnn.val_loss.length + 1] },
-      yaxis: { title: "Loss", range: [0, top(rnn.train_loss, rnn.val_loss)] },
-      yaxis2: { overlaying: "y", side: "right", showgrid: false, range: [Math.floor(minAcc) - 1, 100.5] },
-      legend: { orientation: "h", y: 1.14, x: 0 },
-    }),
-    PLOTLY_CONFIG
-  );
+  const accAll = [...pct(knn.cv_acc), ...pct(knn.val_acc)];
+  const traces = [
+    line("Cross-validation accuracy", upTo(knn.k, nK), upTo(pct(knn.cv_acc), nK), palette.info),
+    line("Validation accuracy", upTo(knn.k, nK), upTo(pct(knn.val_acc), nK), palette.warn, { line: { color: palette.warn, width: 2.2, dash: "dot" } }),
+  ];
+  const layout = {
+    hovermode: "x unified",
+    margin: { l: 50, r: 22, t: 30, b: 42 },
+    xaxis: { title: "k (neighbours)", range: [0, knn.k.length + 1] },
+    yaxis: { title: "Accuracy (%)", range: [Math.floor(Math.min(...accAll)) - 1, 100.5] },
+    legend: { orientation: "h", y: 1.14, x: 0 },
+  };
+  if (done) {
+    // The best k is only known after all 50 steps have been scored.
+    const bestAcc = knn.cv_acc[knn.best_k - 1] * 100;
+    traces.push({
+      name: `Chosen k = ${knn.best_k}`, x: [knn.best_k], y: [+bestAcc.toFixed(2)], type: "scatter", mode: "markers",
+      marker: { color: palette.good, size: 11, symbol: "diamond", line: { color: palette.text, width: 1 } },
+      hovertemplate: `Chosen k = ${knn.best_k}<br>CV accuracy %{y:.2f}%<extra></extra>`,
+    });
+    layout.shapes = [{ type: "line", x0: knn.best_k, x1: knn.best_k, yref: "paper", y0: 0, y1: 1, line: { color: palette.good, width: 1.4, dash: "dash" } }];
+  }
+  Plotly.react("plot-knn-curve", traces, plotlyThemeLayout(layout), PLOTLY_CONFIG);
 
   Plotly.react(
     "plot-xgb-curve",
@@ -1037,17 +1051,14 @@ function renderTrainingCurves(progress = 1) {
 }
 
 const TIMING_LABELS = {
-  dataset_scan: "Scan 4,000 images",
+  dataset_scan: "Scan the images",
   feature_extraction: "Feature extraction",
-  features_cached_load: "Load cached features",
   duplicate_grouping: "Group duplicate photos",
   xgb_tuning: "XGBoost tuning",
   xgb_cross_validation: "XGBoost 5-fold CV",
   xgb_final_fit: "XGBoost final fit",
-  rnn_cross_validation: "RNN 3-fold CV",
-  rnn_final_fit: "RNN final 50 epochs",
-  knn_grid_search: "KNN grid search",
-  decision_tree_grid_search: "Tree grid search",
+  knn_grid_search: "kNN grid search",
+  knn_sweep: "kNN 50-step sweep",
   random_split_audit: "Leakage audit",
 };
 const formatDuration = (sec) =>
@@ -1068,7 +1079,7 @@ function renderTimingChart() {
       x: keys.map((k) => t[k]),
       text: keys.map((k) => formatDuration(t[k])),
       textposition: "auto",
-      marker: { color: keys.map((k) => (k.startsWith("rnn") ? palette.info : k.startsWith("xgb") ? palette.good : palette.neutral)) },
+      marker: { color: keys.map((k) => (k.startsWith("knn") ? MODEL_COLORS.kNN : k.startsWith("xgb") ? MODEL_COLORS.XGBoost : palette.neutral)) },
       hovertemplate: "%{y}: %{x:.1f} s<extra></extra>",
     }],
     plotlyThemeLayout({ margin: { l: 140, r: 16, t: 10, b: 38 }, xaxis: { title: "Seconds" } }),
@@ -1220,6 +1231,10 @@ function renderCmDrilldown() {
   const pc = m.per_class[actualCls];
 
   const isDiag = r === c;
+  const other = MODEL_ORDER.find((n) => n !== state.cmModel);
+  const otherCm = state.metrics.models[other].confusion_matrix;
+  const otherCount = otherCm[r][c];
+  const otherTotal = otherCm[r].reduce((a, b) => a + b, 0);
   document.getElementById("cm-drilldown-card").innerHTML = `
     <div class="drill-kind ${isDiag ? "good" : "bad"}">
       ${isDiag ? "Correct predictions" : "Mistakes"}
@@ -1232,6 +1247,9 @@ function renderCmDrilldown() {
     </div>
     <p class="drill-text">
       For <strong>${actualCls}</strong>, ${state.cmModel} achieves <strong>${(pc.precision * 100).toFixed(2)}%</strong> precision and <strong>${(pc.recall * 100).toFixed(2)}%</strong> recall on unseen leaves.
+    </p>
+    <p class="drill-text">
+      For comparison, ${other} puts <strong>${otherCount}</strong> of ${otherTotal} ${escapeHtml(actualCls)} leaves in this cell.
     </p>
     <button type="button" class="btn-primary wide" id="drilldown-test-btn">
       Diagnose a ${actualCls} leaf
@@ -1274,14 +1292,8 @@ function initExplorerControls() {
     });
   });
 
-  document.querySelectorAll("#feat-filter-group .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.featFilter = btn.dataset.filter;
-      document.querySelectorAll("#feat-filter-group .seg-btn").forEach((b) =>
-        b.classList.toggle("active", b === btn)
-      );
-      renderFeatureImportancePlot();
-    });
+  document.getElementById("feat-filter-select").addEventListener("change", (e) => {
+    setFeatFilter(e.target.value);
   });
 
   document.getElementById("disease-search").addEventListener("input", (e) => {
@@ -1300,6 +1312,8 @@ function renderPcaPlot() {
   const ev = state.embeddings.explained_variance;
   const classes = state.metrics.dataset.classes;
   const is3d = state.pcaDim === "3d";
+  const errorKey = state.pcaColor === "class" ? null : state.pcaColor; // "xgb_pred" or "knn_pred"
+  const errorModel = errorKey === "knn_pred" ? "kNN" : "XGBoost";
 
   let traces = [];
   if (state.pcaColor === "class") {
@@ -1312,14 +1326,14 @@ function renderPcaPlot() {
         x: sub.map((p) => p.x),
         y: sub.map((p) => p.y),
         ...(is3d ? { z: sub.map((p) => p.z) } : {}),
-        text: sub.map((p) => `${p.filename}<br>XGBoost: ${p.xgb_pred}<br>ExG: ${p.exg}`),
+        text: sub.map((p) => `${p.filename}<br>XGBoost: ${p.xgb_pred}<br>kNN: ${p.knn_pred}<br>Excess green: ${p.exg}`),
         marker: { size: is3d ? 4.2 : 7, color: CLASS_PALETTE[i % CLASS_PALETTE.length], opacity: 0.86 },
         hovertemplate: `<b>${cls}</b><br>%{text}<extra></extra>`,
       };
     });
   } else {
-    const ok = pts.filter((p) => p.label === p.xgb_pred);
-    const err = pts.filter((p) => p.label !== p.xgb_pred);
+    const ok = pts.filter((p) => p.label === p[errorKey]);
+    const err = pts.filter((p) => p.label !== p[errorKey]);
     traces = [
       {
         name: `Correct (${ok.length})`,
@@ -1333,15 +1347,15 @@ function renderPcaPlot() {
         hovertemplate: `<b>Correct</b><br>%{text}<extra></extra>`,
       },
       {
-        name: `Misclassified (${err.length})`,
+        name: `${errorModel} wrong (${err.length})`,
         type: is3d ? "scatter3d" : "scatter",
         mode: "markers",
         x: err.map((p) => p.x),
         y: err.map((p) => p.y),
         ...(is3d ? { z: err.map((p) => p.z) } : {}),
-        text: err.map((p) => `Truth: ${p.label} → Pred: ${p.xgb_pred}`),
+        text: err.map((p) => `Truth: ${p.label} → Pred: ${p[errorKey]}`),
         marker: { size: is3d ? 7 : 11, color: palette.bad, symbol: "diamond" },
-        hovertemplate: `<b>XGBoost Error</b><br>%{text}<extra></extra>`,
+        hovertemplate: `<b>${errorModel} error</b><br>%{text}<extra></extra>`,
       },
     ];
   }
@@ -1366,17 +1380,50 @@ function renderPcaPlot() {
   Plotly.react("plot-pca-space", traces, layout, PLOTLY_CONFIG);
 }
 
+function setFeatFilter(group) {
+  state.featFilter = group;
+  document.getElementById("feat-filter-select").value = group;
+  renderFeatureImportancePlot();
+}
+
+/* Groups come from the metrics file, so the filter always matches what the model reports. */
 function renderFeatureImportancePlot() {
   if (typeof Plotly === "undefined" || !state.metrics) return;
   const fi = state.metrics.feature_importance;
-  document.getElementById("feat-share-desc").textContent =
-    `Share of split gain: CNN ${fi.deep_visual_share_pct}% · hand-made ${fi.botanical_share_pct}%`;
+  const sizes = state.metrics.features?.groups || {};
+  const share = Object.entries(fi.group_share_pct).sort((a, b) => b[1] - a[1]);
+  const inTop = (g) => fi.top_20.filter((f) => f.group === g).length;
+  const max = Math.max(...share.map(([, v]) => v), 1);
 
-  const items =
-    state.featFilter === "all"
-      ? fi.top_20
-      : fi.top_20.filter((f) => f.group === state.featFilter);
-  const rev = [...items].reverse();
+  document.getElementById("feat-share-desc").textContent =
+    `Share of split gain by feature group. Click a group to filter the top ${fi.top_20.length}`;
+
+  const select = document.getElementById("feat-filter-select");
+  select.innerHTML =
+    `<option value="all">All groups (top ${fi.top_20.length})</option>` +
+    share.map(([g]) => `<option value="${g}">${groupLabel(g)} (${inTop(g)} in top ${fi.top_20.length})</option>`).join("");
+  if (state.featFilter !== "all" && !(state.featFilter in fi.group_share_pct)) state.featFilter = "all";
+  select.value = state.featFilter;
+
+  const box = document.getElementById("group-share");
+  box.innerHTML = share
+    .map(
+      ([g, pct]) => `
+      <button type="button" class="share-row${state.featFilter === g ? " active" : ""}" data-group="${g}" aria-pressed="${state.featFilter === g}">
+        <span class="share-name">${groupLabel(g)}<span class="muted"> ${sizes[g] ?? ""}</span></span>
+        <span class="share-track"><span class="share-fill" style="width: ${((pct / max) * 100).toFixed(1)}%"></span></span>
+        <span class="num share-pct">${pct.toFixed(1)}%</span>
+      </button>`
+    )
+    .join("");
+  box.querySelectorAll(".share-row").forEach((row) =>
+    row.addEventListener("click", () => setFeatFilter(state.featFilter === row.dataset.group ? "all" : row.dataset.group))
+  );
+
+  const items = state.featFilter === "all" ? fi.top_20 : fi.top_20.filter((f) => f.group === state.featFilter);
+  const slots = fi.top_20.length;
+  const place = items.map((_, i) => slots - 1 - i); // best feature at the top; a short list keeps normal bar height
+  const empty = !items.length;
 
   Plotly.react(
     "plot-feat-importance",
@@ -1384,18 +1431,20 @@ function renderFeatureImportancePlot() {
       {
         type: "bar",
         orientation: "h",
-        x: rev.map((f) => f.importance),
-        y: rev.map((f) => f.feature),
-        marker: {
-          color: rev.map((f) => (f.group === "Botanical" ? palette.neutral : palette.good)),
-        },
-        text: rev.map((f) => f.group),
-        hovertemplate: "<b>%{y}</b> (%{text})<br>Normalized Gain: %{x:.5f}<extra></extra>",
+        x: items.map((f) => f.importance),
+        y: place,
+        marker: { color: palette.good },
+        customdata: items.map((f) => [f.feature, groupLabel(f.group)]),
+        hovertemplate: "<b>%{customdata[0]}</b> (%{customdata[1]})<br>Normalized gain: %{x:.5f}<extra></extra>",
       },
     ],
     plotlyThemeLayout({
-      margin: { l: 135, r: 22, t: 16, b: 46 },
-      xaxis: { title: "Normalized XGBoost Split Gain" },
+      margin: { l: 135, r: 22, t: 10, b: 46 },
+      xaxis: { title: "Normalized XGBoost split gain", rangemode: "tozero" },
+      yaxis: { tickvals: place, ticktext: items.map((f) => f.feature), range: [-0.5, slots - 0.5], tickfont: { size: 11 }, showgrid: false },
+      annotations: empty
+        ? [{ text: `No feature from this group is in the top ${slots}`, showarrow: false, xref: "paper", yref: "paper", x: 0.5, y: 0.5, font: { color: palette.text } }]
+        : [],
     }),
     PLOTLY_CONFIG
   );

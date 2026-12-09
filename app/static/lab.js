@@ -2,7 +2,7 @@
 const Lab = (() => {
   const $ = (id) => document.getElementById(id);
   const timers = {};
-  let rnnStep = 0;
+  let knnStep = 0;      // neighbours revealed so far
   let occModel = "XGBoost";
   let occSeq = 0;
 
@@ -12,48 +12,89 @@ const Lab = (() => {
     delete timers[name];
   };
 
-  /* ---------- RNN scan player ---------- */
-  function showStep(step) {
-    const att = state.currentDiagnosis?.explain.rnn_attention;
-    if (!att) return;
-    rnnStep = (step + att.length) % att.length;
-    const row = rnnStep < 7;
-    const k = rnnStep % 7;
-    Object.assign($("scan-strip").style, row
-      ? { left: "0", top: `${(k / 7) * 100}%`, width: "100%", height: `${100 / 7}%` }
-      : { left: `${(k / 7) * 100}%`, top: "0", width: `${100 / 7}%`, height: "100%" });
-    $("rnn-step-label").textContent =
-      `Step ${rnnStep + 1} of 14 · ${row ? "row" : "column"} ${k + 1} · attention ${(att[rnnStep] * 100).toFixed(1)}%`;
-    document.querySelectorAll(".att-bar").forEach((b, i) => b.classList.toggle("active", i === rnnStep));
-  }
+  /* ---------- kNN: the nearest training leaves vote one by one ---------- */
+  const classColour = (name) => CLASS_PALETTE[Math.max(0, state.metrics.dataset.classes.indexOf(name)) % CLASS_PALETTE.length];
+  const showDistance = (d) => (d < 1 ? d.toFixed(3) : d.toFixed(2));
+  /* Same rule as the server: one vote each, or 1 / distance when the model is distance-weighted. */
+  const voteWeight = (ex, n) => (ex.knn_weights === "distance" ? 1 / Math.max(n.distance, 1e-9) : 1);
 
-  function buildAttention(att) {
-    const peak = Math.max(...att);
-    const box = $("attention-bars");
-    box.innerHTML = att
-      .map((_, i) => `<button type="button" class="att-bar" data-step="${i}" aria-label="Scan step ${i + 1}"><i style="height:0"></i><span>${i < 7 ? "R" : "C"}${(i % 7) + 1}</span></button>`)
+  function buildKnn(ex) {
+    const near = ex.knn_neighbours;
+    const farthest = Math.max(...near.map((n) => n.distance), 1e-9);
+    const sweep = state.metrics.training_curves.knn;
+    $("knn-desc").textContent =
+      (ex.knn_k === 1 ? "The nearest training leaf. " : `The ${ex.knn_k} nearest training leaves, closest first. `) +
+      (ex.knn_weights === "distance" ? "Closer leaves count more." : "Each one gets one vote.") +
+      (ex.knn_k === 1 ? " With k = 1 a single leaf decides the answer." : "");
+    $("knn-bar-note").textContent =
+      `Bar length is the ${sweep.metric} distance to this leaf, so a shorter bar is a closer match`;
+    $("knn-list").innerHTML = near
+      .map((n, i) => `<button type="button" class="knn-row" role="listitem" data-i="${i}" style="--c:${classColour(n.class_name)}">
+        <span class="num knn-rank">${i + 1}</span>
+        <span class="knn-name">${escapeHtml(n.class_name)}</span>
+        <span class="knn-bar"><i style="width:${Math.max(3, (n.distance / farthest) * 100).toFixed(1)}%"></i></span>
+        <span class="num knn-dist">${showDistance(n.distance)}</span>
+      </button>`)
       .join("");
-    box.querySelectorAll(".att-bar").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        pauseScan();
-        showStep(Number(btn.dataset.step));
+    $("knn-votes").innerHTML = state.metrics.dataset.classes
+      .map((c) => `<div class="vote-row" data-c="${escapeHtml(c)}" style="--c:${classColour(c)}">
+        <span class="vote-name">${escapeHtml(c)}</span>
+        <div class="vote-track"><div class="vote-fill"></div><i class="vote-final" style="left:${((ex.knn_votes[c] || 0) * 100).toFixed(1)}%" title="Final share ${((ex.knn_votes[c] || 0) * 100).toFixed(1)}%"></i></div>
+        <span class="num vote-pct">0%</span>
+      </div>`)
+      .join("");
+    $("knn-list").querySelectorAll(".knn-row").forEach((row) =>
+      row.addEventListener("click", () => {
+        pauseVote();
+        showNeighbours(Number(row.dataset.i) + 1);
       })
     );
-    requestAnimationFrame(() =>
-      box.querySelectorAll("i").forEach((bar, i) => (bar.style.height = `${Math.max(4, (att[i] / peak) * 88)}px`))
-    );
   }
 
-  function pauseScan() {
-    stop("rnn");
-    $("rnn-play").textContent = "Play scan";
+  function showNeighbours(count) {
+    const ex = state.currentDiagnosis?.explain;
+    if (!ex) return;
+    const near = ex.knn_neighbours;
+    knnStep = Math.max(0, Math.min(near.length, count));
+    const tally = {};
+    near.slice(0, knnStep).forEach((n) => (tally[n.class_name] = (tally[n.class_name] || 0) + voteWeight(ex, n)));
+    const total = Object.values(tally).reduce((a, b) => a + b, 0);
+    const lead = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0];
+
+    document.querySelectorAll("#knn-list .knn-row").forEach((row, i) => {
+      row.classList.toggle("shown", i < knnStep);
+      row.classList.toggle("current", i === knnStep - 1);
+    });
+    document.querySelectorAll("#knn-votes .vote-row").forEach((row) => {
+      const share = total ? (tally[row.dataset.c] || 0) / total : 0;
+      row.classList.toggle("lead", row.dataset.c === lead);
+      row.querySelector(".vote-fill").style.width = `${share * 100}%`;
+      row.querySelector(".vote-pct").textContent = `${(share * 100).toFixed(0)}%`;
+    });
+    const last = near[knnStep - 1];
+    $("knn-step-label").textContent = last
+      ? `Neighbour ${knnStep} of ${near.length} · ${last.class_name} · distance ${showDistance(last.distance)}`
+      : `No neighbours yet · ${near.length} to come`;
+    $("knn-leader").textContent = lead ? `${lead} ${((tally[lead] / total) * 100).toFixed(0)}%` : "--";
+    if (last) {
+      const list = $("knn-list");
+      const row = list.children[knnStep - 1];
+      list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
+    }
   }
 
-  function toggleScan() {
-    if (timers.rnn) return pauseScan();
-    showStep(0);
-    $("rnn-play").textContent = "Pause";
-    timers.rnn = setInterval(() => (rnnStep >= 13 ? pauseScan() : showStep(rnnStep + 1)), 520);
+  function pauseVote() {
+    stop("knn");
+    $("knn-play").textContent = "Play vote";
+  }
+
+  function toggleVote() {
+    if (timers.knn) return pauseVote();
+    const k = state.currentDiagnosis.explain.knn_neighbours.length;
+    if (reducedMotion()) return showNeighbours(k);
+    showNeighbours(0);
+    $("knn-play").textContent = "Pause";
+    timers.knn = setInterval(() => (knnStep >= k ? pauseVote() : showNeighbours(knnStep + 1)), Math.min(520, Math.max(90, 2800 / k)));
   }
 
   /* ---------- XGBoost: confidence as trees are added ---------- */
@@ -311,15 +352,15 @@ const Lab = (() => {
       () => { switchTab("diagnosis"); runDemoPrediction(leafOfClass("Powdery Mildew"), false); }],
     ["Cover the evidence", "Paint over the diseased area, then press Re-diagnose. If the answer changes, the model was using that area.",
       () => { switchTab("diagnosis"); setPainting(true); $("paint-toggle").scrollIntoView({ block: "center", behavior: "smooth" }); }],
-    ["How the RNN reads it", "The leaf is cut into 7 rows and 7 columns, read in order in both directions. The bars show where the attention weight went, a hint rather than proof.",
-      () => { setPainting(false); switchTab("inside"); pauseScan(); setTimeout(toggleScan, 500); }],
-    ["How XGBoost decides", "Each boosting round adds 8 small trees. The race shows the diseases overtaking each other as trees are added.",
+    ["How kNN votes", "The 96 numbers place the leaf among the training leaves. kNN takes the k closest ones and lets each vote for its own disease; the tally builds as they are revealed.",
+      () => { setPainting(false); switchTab("inside"); pauseVote(); setTimeout(toggleVote, 500); }],
+    ["How XGBoost decides", () => `Each boosting round adds ${state.metrics.dataset.num_classes} small trees, one per disease. The race shows the diseases overtaking each other as trees are added.`,
       () => { switchTab("inside"); pauseForest(); setTimeout(() => { $("xgb-play").scrollIntoView({ block: "center", behavior: "smooth" }); toggleForest(); }, 500); }],
     ["Where it looks", "A patch slides over the leaf. Red marks the places where covering it hurts the answer most.",
       () => { switchTab("inside"); setTimeout(() => { $("occ-run").scrollIntoView({ block: "start", behavior: "smooth" }); runOcclusion(); }, 400); }],
-    ["Watch them learn", "50 RNN epochs and every XGBoost round, replayed. Time taken on this laptop is below.",
+    ["Watch them learn", "kNN's 50 steps (k = 1 to 50) and every XGBoost round, replayed. Time taken on this laptop is below.",
       () => { switchTab("benchmarks"); setTimeout(replay, 400); }],
-    ["Where they fail", "Click a red cell to see which disease gets confused with which, then test a leaf of that class.",
+    ["Where they fail", "Click a red cell to see which disease gets confused with which, for either model, then test a leaf of that class.",
       () => switchTab("confusion")],
   ];
   let tourAt = -1;
@@ -331,7 +372,7 @@ const Lab = (() => {
     $("tour").hidden = false;
     $("tour-step").textContent = `Step ${i + 1} of ${TOUR.length} · arrow keys work`;
     $("tour-title").textContent = title;
-    $("tour-text").textContent = text;
+    $("tour-text").textContent = typeof text === "function" ? text() : text;
     $("tour-prev").disabled = i === 0;
     $("tour-next").textContent = i === TOUR.length - 1 ? "Finish" : "Next";
     action();
@@ -355,25 +396,33 @@ const Lab = (() => {
 
   /* ---------- Hooks called by app.js ---------- */
   function onDiagnosis(data) {
-    pauseScan();
+    pauseVote();
     pauseForest();
     clearOcclusion();
-    $("rnn-leaf").src = data.previewUrl;
     $("occ-leaf").src = data.previewUrl;
-    buildAttention(data.explain.rnn_attention);
-    showStep(0);
+    buildKnn(data.explain);
+    showNeighbours(data.explain.knn_neighbours.length);
     $("xgb-slider").max = data.explain.xgb_rounds.length - 1;
     showRound(data.explain.xgb_rounds.length - 1);
   }
 
   function onTab(name) {
-    if (name !== "inside") { pauseScan(); pauseForest(); }
+    if (name !== "inside") { pauseVote(); pauseForest(); }
     if (name !== "benchmarks") stop("replay");
     if (name !== "explorer") toggleSpin(false);
   }
 
+  /* Neighbour colours are copied from the palette when drawn, so redraw them after a theme change. */
+  function onTheme() {
+    const data = state.currentDiagnosis;
+    if (!data) return;
+    const shown = knnStep;
+    buildKnn(data.explain);
+    showNeighbours(shown);
+  }
+
   function ready() {
-    $("rnn-play").addEventListener("click", toggleScan);
+    $("knn-play").addEventListener("click", toggleVote);
     $("xgb-play").addEventListener("click", toggleForest);
     $("xgb-slider").addEventListener("input", (e) => { pauseForest(); showRound(Number(e.target.value)); });
     $("occ-run").addEventListener("click", runOcclusion);
@@ -397,7 +446,7 @@ const Lab = (() => {
     if (state.currentDiagnosis) onDiagnosis(state.currentDiagnosis);
   }
 
-  return { ready, onDiagnosis, onTab };
+  return { ready, onDiagnosis, onTab, onTheme };
 })();
 window.Lab = Lab;
 

@@ -18,9 +18,22 @@ needs_manifest = unittest.skipUnless(MANIFEST.exists(), "run the training pipeli
 
 
 class TrainingGuarantees(unittest.TestCase):
-    def test_rnn_ran_at_least_50_epochs(self):
-        self.assertGreaterEqual(len(METRICS["training_curves"]["rnn"]["train_loss"]), 50)
-        self.assertGreaterEqual(METRICS["models"]["RNN (BiGRU)"]["best_params"]["epochs_run"], 50)
+    def test_knn_ran_at_least_50_steps(self):
+        sweep = METRICS["training_curves"]["knn"]
+        self.assertGreaterEqual(len(sweep["k"]), 50)
+        self.assertEqual(sweep["k"][:3], [1, 2, 3])
+        self.assertEqual(len(sweep["cv_acc"]), len(sweep["k"]))
+        self.assertEqual(len(sweep["val_acc"]), len(sweep["k"]))
+        self.assertGreaterEqual(METRICS["models"]["kNN"]["best_params"]["steps_run"], 50)
+
+    def test_only_the_two_assigned_models(self):
+        self.assertEqual(set(METRICS["models"]), {"XGBoost", "kNN"})
+
+    def test_no_neural_network_code(self):
+        for path in (ROOT / "src").glob("*.py"):
+            text = path.read_text()
+            for banned in ("import torch", "torchvision", "mobilenet", "MobileNet", "GRU"):
+                self.assertNotIn(banned, text, f"{banned} found in {path.name}")
 
     @needs_manifest
     def test_no_photo_group_crosses_splits(self):
@@ -56,8 +69,12 @@ class ApiBehaviour(unittest.TestCase):
 
     def test_demo_prediction_includes_explanations(self):
         body = self.client.post(f"/api/predict-demo/{self.demo['id']}").json()
-        self.assertEqual(len(body["explain"]["rnn_attention"]), 14)
-        self.assertAlmostEqual(sum(body["explain"]["rnn_attention"]), 1.0, places=2)
+        self.assertEqual(set(body["models"]), {"XGBoost", "kNN"})
+        explain = body["explain"]
+        self.assertEqual(len(explain["knn_neighbours"]), explain["knn_k"])
+        self.assertAlmostEqual(sum(explain["knn_votes"].values()), 1.0, places=2)
+        distances = [n["distance"] for n in explain["knn_neighbours"]]
+        self.assertEqual(distances, sorted(distances))
         self.assertEqual(len(body["explain"]["xgb_rounds"]), len(body["explain"]["xgb_staged"]))
         final = max(body["explain"]["xgb_staged"][-1])
         self.assertAlmostEqual(final, body["models"]["XGBoost"]["confidence"], places=3)
@@ -65,7 +82,7 @@ class ApiBehaviour(unittest.TestCase):
 
     def test_occlusion_returns_7x7_grid(self):
         data = (ROOT / "demo_images" / self.demo["filename"]).read_bytes()
-        body = self.client.post("/api/occlusion", files={"file": ("a.jpg", data)}, data={"model": "XGBoost"}).json()
+        body = self.client.post("/api/occlusion", files={"file": ("a.jpg", data)}, data={"model": "kNN"}).json()
         self.assertEqual([len(row) for row in body["grid"]], [7] * 7)
 
     def test_bad_uploads_are_rejected(self):

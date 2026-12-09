@@ -6,7 +6,7 @@
   <title>PhytoGuard: mango leaf disease lab</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2040%2040'%3E%3Cpath%20fill='%2335c47c'%20d='M6%2034C4%2018%2014%206%2035%205c1%2020-11%2031-27%2029z'/%3E%3C/svg%3E">
   <script src="/static/vendor/plotly-2.35.2.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=4">
+  <link rel="stylesheet" href="/static/styles.css?v=5">
 </head>
 <body>
   <aside class="sidebar">
@@ -43,7 +43,7 @@
     <!-- ============ LIVE DIAGNOSIS ============ -->
     <section id="tab-diagnosis" class="tab-panel active">
       <header class="page-head">
-        <div><h1>Diagnose a leaf</h1><p>Four models read the same photo</p></div>
+        <div><h1>Diagnose a leaf</h1><p>Two models read the same photo</p></div>
         <div class="row">
           <button type="button" class="btn-secondary btn-small" id="random-leaf-btn">Random leaf</button>
           <button type="button" class="btn-primary btn-small" id="upload-leaf-btn">Upload photo</button>
@@ -72,21 +72,14 @@
               <button type="button" class="pipe-node pipe-photo" data-node="photo" data-stage="0" aria-expanded="false"><img id="flow-photo" alt=""><span class="pipe-text"><span class="pipe-title">Leaf photo</span><span class="pipe-sub" id="pipe-photo">waiting</span></span></button>
             </div>
             <div class="flow-col">
-              <button type="button" class="pipe-node" data-node="cnn" data-stage="1" aria-expanded="false"><span class="grid-glyph" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="pipe-text"><span class="pipe-title">MobileNetV3</span><span class="pipe-sub" id="pipe-cnn">waiting</span></span></button>
-              <button type="button" class="pipe-node" data-node="hand" data-stage="1" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Hand-made</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node" data-node="hand" data-stage="1" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Hand-made features</span><span class="pipe-sub">waiting</span></span></button>
             </div>
             <div class="flow-col">
-              <button type="button" class="pipe-node" data-node="strips" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">14 strips</span><span class="pipe-sub">waiting</span></span></button>
-              <button type="button" class="pipe-node" data-node="table" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Table</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node pipe-model" data-node="xgb" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">XGBoost</span><span class="pipe-sub">waiting</span></span></button>
+              <button type="button" class="pipe-node pipe-model" data-node="knn" data-stage="2" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">kNN</span><span class="pipe-sub">waiting</span></span></button>
             </div>
             <div class="flow-col">
-              <button type="button" class="pipe-node pipe-model" data-node="rnn" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">RNN (BiGRU)</span><span class="pipe-sub">waiting</span></span></button>
-              <button type="button" class="pipe-node pipe-model" data-node="xgb" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">XGBoost</span><span class="pipe-sub">waiting</span></span></button>
-              <button type="button" class="pipe-node pipe-model" data-node="knn" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">KNN</span><span class="pipe-sub">waiting</span></span></button>
-              <button type="button" class="pipe-node pipe-model" data-node="tree" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Decision tree</span><span class="pipe-sub">waiting</span></span></button>
-            </div>
-            <div class="flow-col">
-              <button type="button" class="pipe-node pipe-verdict" data-node="verdict" data-stage="4" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Verdict</span><span class="pipe-sub" id="pipe-verdict">waiting</span></span><span class="pipe-sub" id="pipe-models"></span></button>
+              <button type="button" class="pipe-node pipe-verdict" data-node="verdict" data-stage="3" aria-expanded="false"><span class="pipe-text"><span class="pipe-title">Verdict</span><span class="pipe-sub" id="pipe-verdict">waiting</span></span><span class="pipe-sub" id="pipe-models"></span></button>
             </div>
         </div>
         <div class="flow-detail" id="flow-detail" hidden>
@@ -167,10 +160,7 @@
             <div class="verdict-controls">
               <div class="segmented" id="driver-model-group" aria-label="Show verdict from">
                 <button type="button" class="seg-btn" data-driver="XGBoost">XGBoost</button>
-                <button type="button" class="seg-btn" data-driver="RNN (BiGRU)">RNN</button>
-                <button type="button" class="seg-btn" data-driver="KNN">KNN</button>
-                <button type="button" class="seg-btn" data-driver="Decision Tree">Tree</button>
-                <button type="button" class="seg-btn" data-driver="Ensemble">Average of 4</button>
+                <button type="button" class="seg-btn" data-driver="kNN">kNN</button>
               </div>
               <div class="row between">
                 <span class="num muted" id="verdict-latency">-- ms</span>
@@ -194,7 +184,7 @@
           <div class="panel-head">
             <div>
               <h3 class="panel-title">Leaf measurements and field advice</h3>
-              <p class="panel-desc">Measured from the pixels; these are 6 of the 50 hand-made features</p>
+              <p class="panel-desc" id="telemetry-desc">Measured from the pixels; drawn from the hand-made features</p>
             </div>
           </div>
           <div class="telemetry-grid" id="telemetry-grid"></div>
@@ -219,24 +209,24 @@
     <!-- ============ INSIDE THE MODELS ============ -->
     <section id="tab-inside" class="tab-panel">
       <header class="page-head">
-        <div><h1>Inside the models</h1><p>Watch the RNN scan, grow the XGBoost forest and see where a model looks</p></div></header>
+        <div><h1>Inside the models</h1><p>Watch kNN vote, grow the XGBoost forest and see where a model looks</p></div></header>
       <div class="charts-2col">
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h3 class="panel-title">How the RNN reads the leaf</h3>
-              <p class="panel-desc">7 rows, then 7 columns. Taller bar = more attention to the RNN’s memory at that step (which also carries nearby strips)</p>
+              <h3 class="panel-title">How kNN votes</h3>
+              <p class="panel-desc" id="knn-desc">The nearest training leaves, closest first. Each one votes for its own disease</p>
             </div>
-            <div class="row">
-              <button type="button" class="btn-primary btn-small" id="rnn-play">Play scan</button>
-            </div>
+            <button type="button" class="btn-primary btn-small" id="knn-play">Play vote</button>
           </div>
-          <div class="scan-stage">
-            <img id="rnn-leaf" alt="Current leaf">
-            <div class="scan-strip" id="scan-strip" aria-hidden="true"></div>
+          <div class="knn-readout">
+            <span class="num" id="knn-step-label">Neighbour 1 of 1</span>
+            <span class="knn-leader" id="knn-leader">--</span>
           </div>
-          <div class="row between"><span id="rnn-step-label" class="num">Step 1 of 14</span><span class="muted">Click a bar to jump</span></div>
-          <div class="attention-bars" id="attention-bars"></div>
+          <div class="knn-list" id="knn-list" role="list" aria-label="Nearest training leaves"></div>
+          <p class="muted knn-note" id="knn-bar-note">Bar length is the distance to this leaf, so a shorter bar is a closer match</p>
+          <div class="chart-title knn-tally-title">Running vote</div>
+          <div class="vote-table" id="knn-votes"></div>
         </div>
 
         <div class="panel">
@@ -265,9 +255,7 @@
           <div class="row">
             <div class="segmented" id="occ-model-group">
               <button type="button" class="seg-btn active" data-model="XGBoost">XGBoost</button>
-              <button type="button" class="seg-btn" data-model="RNN (BiGRU)">RNN</button>
-              <button type="button" class="seg-btn" data-model="KNN">KNN</button>
-              <button type="button" class="seg-btn" data-model="Decision Tree">Tree</button>
+              <button type="button" class="seg-btn" data-model="kNN">kNN</button>
             </div>
             <button type="button" class="btn-primary btn-small" id="occ-run">Run on current leaf</button>
           </div>
@@ -303,11 +291,13 @@
         </div>
         <div class="charts-2col flush">
           <div>
-            <div class="chart-title" id="rnn-chart-title">RNN</div>
-            <div id="plot-rnn-curve" class="plotly-box"></div>
+            <div class="chart-title"><strong>kNN, 50 steps (k = 1 to 50)</strong> <span id="knn-chart-status"></span></div>
+            <p class="muted chart-note">kNN has no epochs, so each step is one value of k.</p>
+            <div id="plot-knn-curve" class="plotly-box"></div>
           </div>
           <div>
-            <div class="chart-title" id="xgb-chart-title">XGBoost</div>
+            <div class="chart-title"><strong>XGBoost, boosting rounds</strong> <span id="xgb-chart-status"></span></div>
+            <p class="muted chart-note">Each step adds one round of small trees.</p>
             <div id="plot-xgb-curve" class="plotly-box"></div>
           </div>
         </div>
@@ -433,13 +423,13 @@
     <!-- ============ FEATURE SPACE ============ -->
     <section id="tab-explorer" class="tab-panel">
       <header class="page-head">
-        <div><h1>Feature space</h1><p>How the test leaves group, and which features XGBoost uses</p></div></header>
+        <div><h1>Feature space</h1><p>How the test leaves group, and which feature groups XGBoost uses</p></div></header>
       <div class="charts-2col">
         <div class="panel">
           <div class="panel-head">
             <div>
               <h3 class="panel-title">Test leaves in feature space</h3>
-              <p class="panel-desc">PCA of the 626 features. Drag to rotate</p>
+              <p class="panel-desc" id="pca-desc">PCA of the 96 hand-made features. Drag to rotate</p>
             </div>
             <div class="row">
               <div class="segmented" id="pca-dim-group">
@@ -448,7 +438,8 @@
               </div>
               <div class="segmented" id="pca-color-group">
                 <button type="button" class="seg-btn active" data-color="class">By disease</button>
-                <button type="button" class="seg-btn" data-color="correctness">XGBoost errors</button>
+                <button type="button" class="seg-btn" data-color="xgb_pred">XGBoost errors</button>
+                <button type="button" class="seg-btn" data-color="knn_pred">kNN errors</button>
               </div>
               <button type="button" class="btn-secondary btn-small" id="pca-spin" aria-pressed="false">Auto-rotate</button>
             </div>
@@ -461,13 +452,12 @@
               <h3 class="panel-title">What XGBoost relies on</h3>
               <p class="panel-desc" id="feat-share-desc"></p>
             </div>
-            <div class="segmented" id="feat-filter-group">
-              <button type="button" class="seg-btn active" data-filter="all">Top 20</button>
-              <button type="button" class="seg-btn" data-filter="Deep Visual">CNN</button>
-              <button type="button" class="seg-btn" data-filter="Botanical">Hand-made</button>
-            </div>
+            <label class="select-label">Feature group
+              <select id="feat-filter-select" aria-label="Show top features from one group"></select>
+            </label>
           </div>
-          <div id="plot-feat-importance" class="plotly-tall"></div>
+          <div class="group-share" id="group-share" aria-label="Share of XGBoost split gain by feature group"></div>
+          <div id="plot-feat-importance" class="plotly-short"></div>
         </div>
       </div>
       <div class="panel">
@@ -498,8 +488,8 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=4"></script>
-  <script src="/static/lab.js?v=4"></script>
-  <script src="/static/flow.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
+  <script src="/static/lab.js?v=5"></script>
+  <script src="/static/flow.js?v=5"></script>
 </body>
 </html>

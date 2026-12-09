@@ -1,5 +1,5 @@
 /* PhytoGuard design, following the unslop method by Damir Sokolovsky (@heydamir, CC BY 4.0).
-   Product: four models diagnose a mango leaf photo, for demonstrating RNN vs XGBoost.
+   Product: kNN and XGBoost diagnose a mango leaf photo from the same hand-made features.
    Character: exact, quiet, observational.   World: a plant pathology bench.
    Moments: the specimen, and one comparison where colour means a model.
    Signature: a measuring scale along the edges of the specimen. */
@@ -65,6 +65,7 @@ input[type="range"] { accent-color: var(--emerald); min-width: 120px; }
 .tab-panel.active { display: block; }
 .panel { min-width: 0; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.panel-head > div:first-child { flex: 1 1 260px; min-width: 0; }
 
 /* Specimen: painting maps pointer positions assuming a 100% x 100% canvas with object-fit: contain. */
 .specimen-viewport { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: grab; user-select: none; touch-action: none; }
@@ -74,18 +75,14 @@ input[type="range"] { accent-color: var(--emerald); min-width: 120px; }
 .scan-line { position: absolute; left: 0; right: 0; top: -12%; height: 12%; pointer-events: none; opacity: 0; border-bottom: 2px solid var(--emerald); }
 .specimen-viewport.scanning .scan-line { opacity: 1; animation: scan 0.9s linear infinite; }
 
-/* The CNN sees the leaf squeezed to a square; the scan strip and heatmap grid use the same squeeze. */
-.scan-stage, .occ-stage { position: relative; width: 100%; max-width: 440px; margin: 0 auto 12px; aspect-ratio: 1; overflow: hidden; background: #0a0d0b; }
-.scan-stage img, .occ-stage img { width: 100%; height: 100%; object-fit: fill; display: block; }
-.scan-strip { position: absolute; left: 0; top: 0; width: 100%; height: 14.2857%; transition: top 0.32s var(--ease), left 0.32s var(--ease), width 0.32s var(--ease), height 0.32s var(--ease); }
+/* The features are measured on the leaf squeezed to a 224 px square; the heatmap grid uses the same squeeze. */
+.occ-stage { position: relative; width: 100%; max-width: 440px; margin: 0 auto 12px; aspect-ratio: 1; overflow: hidden; background: #0a0d0b; }
+.occ-stage img { width: 100%; height: 100%; object-fit: fill; display: block; }
 .occ-grid { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(7, 1fr); }
 .occ-cell { border: 1px solid rgba(255, 255, 255, 0.1); animation: fade 0.4s var(--ease) backwards; }
 .occ-stage.busy::after { content: "Measuring…"; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 12, 10, 0.55); color: #fff; font-size: 0.875rem; }
 
-/* lab.js sets bar heights up to 88px and moves race rows in 38px steps. */
-.attention-bars { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; align-items: end; height: 120px; margin-top: 8px; }
-.att-bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; border: 0; background: transparent; font-family: var(--mono); font-size: 0.6875rem; color: var(--text-muted); }
-.att-bar i { display: block; width: 100%; transition: height 0.7s var(--ease), background-color 0.2s ease; }
+/* lab.js moves race rows in 38px steps. */
 .race { position: relative; height: calc(8 * 38px); }
 .race-row { position: absolute; left: 0; right: 0; top: 0; height: 32px; display: grid; grid-template-columns: 128px 1fr 48px; gap: 12px; align-items: center; transition: transform 0.45s var(--ease); }
 .race-pct { text-align: right; }
@@ -108,6 +105,7 @@ input[type="range"] { accent-color: var(--emerald); min-width: 120px; }
 .plotly-box { width: 100%; height: 330px; min-width: 0; }
 .plotly-box.short { height: 260px; }
 .plotly-tall { width: 100%; height: 450px; min-width: 0; }
+.plotly-short { width: 100%; height: 400px; min-width: 0; }
 
 .toast-container { position: fixed; right: 16px; top: 76px; z-index: 100; display: flex; flex-direction: column; gap: 8px; }
 .tour { position: fixed; z-index: 90; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); }
@@ -179,7 +177,7 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 .flow-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .flow-head > div:first-child { flex: 1 1 360px; min-width: 0; }
 .flow-head .panel-desc { min-height: 20px; }
-.flow-graph { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: clamp(20px, 3vw, 48px); }
+.flow-graph { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: clamp(20px, 3vw, 48px); }
 .flow-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; overflow: visible; }
 .edge-rail { stroke: var(--border-strong); stroke-width: 1.5; }
 .edge-fill { stroke: var(--emerald); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.45s var(--ease); }
@@ -201,18 +199,11 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 .pipe-photo img { width: 100%; max-width: 96px; aspect-ratio: 1; object-fit: fill; align-self: center; border-radius: 4px; }
 .pipe-verdict .pipe-title { font-size: 12px; color: var(--text-muted); }
 .pipe-verdict.lit .pipe-text .pipe-sub { font-size: 18px; line-height: 22px; font-weight: 600; color: var(--text-main); }
-.grid-glyph { flex: none; display: grid; grid-template-columns: repeat(7, 3px); gap: 1px; }
-.grid-glyph i { width: 3px; height: 3px; background: var(--border-strong); }
-.lit .grid-glyph i { background: var(--emerald); transition: background-color 0.2s var(--ease); }
-.lit .grid-glyph i:nth-child(3n) { opacity: 0.55; }
-.lit .grid-glyph i:nth-child(5n) { opacity: 0.35; }
 .pipe-model { padding-bottom: 10px; }
 .pipe-model::after { content: ""; position: absolute; left: 10px; bottom: 4px; height: 3px; border-radius: 3px; width: calc((100% - 20px) * var(--p, 0)); background: var(--model); transition: width 0.5s var(--ease); }
 .pipe-model.lit { border-left: 3px solid var(--model); }
 .pipe-model.flipped { background: rgba(194, 65, 59, 0.14); border-color: var(--rose); }
 .pipe-model:nth-child(2).lit, .pipe-model:nth-child(2)::after { transition-delay: 0.08s; }
-.pipe-model:nth-child(3).lit, .pipe-model:nth-child(3)::after { transition-delay: 0.16s; }
-.pipe-model:nth-child(4).lit, .pipe-model:nth-child(4)::after { transition-delay: 0.24s; }
 .flow-detail { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--bg-surface); animation: rise 0.25s var(--ease); }
 .flow-detail p { margin-top: 4px; color: var(--text-secondary); max-width: 80ch; }
 .reading .readout, .reading .below { opacity: 0.35; pointer-events: none; }
@@ -304,10 +295,10 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 /* ---------- Below the bench ---------- */
 .below { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 16px; }
 .below .plotly-box.short { height: 340px; }
-.telemetry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; }
+.telemetry-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; }
 .tel-card { padding: 12px; background: var(--bg-panel); }
 .tel-name { font-size: 12px; color: var(--text-muted); }
-.tel-val { font-size: 20px; line-height: 24px; margin-top: 4px; }
+.tel-val { font-size: 18px; line-height: 24px; margin-top: 4px; }
 .advisory { margin-top: 16px; color: var(--text-secondary); display: grid; gap: 8px; }
 .advisory-heading { color: var(--text-main); font-weight: 600; }
 .advisory-agent { font-size: 13px; color: var(--text-muted); margin-top: -4px; }
@@ -321,12 +312,8 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 .charts-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .charts-2col.flush { margin-bottom: 0; }
 .chart-title { font-size: 13px; color: var(--text-secondary); }
-.scan-stage, .occ-stage { border-radius: 8px; }
-.scan-strip { border: 2px solid #fff; box-shadow: 0 0 0 999px rgba(12, 12, 13, 0.6); }
-.att-bar i { border-radius: 4px 4px 0 0; background: var(--bg-elevated); }
-.att-bar:hover i { background: var(--border-strong); }
-.att-bar.active { color: var(--text-main); }
-.att-bar.active i { background: var(--emerald); }
+.occ-stage { border-radius: 8px; }
+.chart-note { margin-bottom: 4px; }
 .big { font-size: 32px; line-height: 32px; font-weight: 600; }
 .xgb-readout { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .xgb-leader { font-size: 16px; font-weight: 600; }
@@ -339,7 +326,47 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 .occ-notes { display: grid; gap: 12px; color: var(--text-secondary); max-width: 56ch; }
 .occ-notes strong { color: var(--text-main); }
 
-.kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* kNN vote: neighbours closest first, then the running tally per disease. */
+.knn-readout { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.knn-readout .num { font-size: 12px; color: var(--text-secondary); }
+.knn-leader { font-size: 16px; font-weight: 600; }
+.knn-list { position: relative; display: grid; gap: 2px; max-height: 264px; overflow-y: auto; padding: 2px; border-radius: 8px; background: var(--bg-surface); }
+.knn-row { display: grid; grid-template-columns: 24px 128px minmax(0, 1fr) 56px; gap: 10px; align-items: center; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 13px; opacity: 0.28; transition: opacity 0.25s var(--ease), background-color 0.25s var(--ease); }
+.knn-row.shown { opacity: 1; }
+.knn-row.current { background: var(--bg-panel); box-shadow: 0 0 0 1px var(--border-strong); }
+.knn-row:hover { background: var(--bg-elevated); }
+.knn-rank { color: var(--text-muted); font-size: 12px; }
+.knn-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.knn-name::before, .vote-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--c); }
+.knn-bar { height: 8px; border-radius: 4px; background: var(--bg-elevated); overflow: hidden; }
+.knn-bar i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+.knn-dist { text-align: right; font-size: 12px; color: var(--text-secondary); }
+.knn-note { margin-top: 8px; }
+.knn-tally-title { margin: 16px 0 8px; }
+.vote-table { display: grid; gap: 6px; }
+.vote-row { display: grid; grid-template-columns: 148px minmax(0, 1fr) 40px; gap: 10px; align-items: center; font-size: 13px; color: var(--text-secondary); }
+.vote-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vote-track { position: relative; height: 8px; border-radius: 4px; background: var(--bg-surface); }
+.vote-fill { height: 100%; width: 0; border-radius: 4px; background: var(--c); transition: width 0.3s var(--ease); }
+.vote-final { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--text-main); opacity: 0.55; }
+.vote-pct { text-align: right; }
+.vote-row.lead { color: var(--text-main); font-weight: 600; }
+
+/* Feature groups: share of XGBoost split gain, click to filter the top 20. */
+.select-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+select { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-panel); font-size: 13px; }
+select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.group-share { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; margin-bottom: 12px; }
+.share-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 8px; align-items: center; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 12px; color: var(--text-secondary); }
+.share-row:hover { background: var(--bg-surface); }
+.share-row.active { background: var(--bg-elevated); color: var(--text-main); font-weight: 600; }
+.share-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-track { height: 6px; border-radius: 3px; background: var(--bg-elevated); overflow: hidden; }
+.share-row.active .share-track { background: var(--bg-panel); }
+.share-fill { display: block; height: 100%; border-radius: 3px; background: var(--emerald); }
+.share-pct { text-align: right; }
+
+.kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .kpi-box { padding: 16px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-panel); }
 .kpi-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 20px; color: var(--text-secondary); }
 .kpi-title::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
@@ -398,7 +425,6 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
 }
 @media (max-width: 1040px) {
   .bench, .below, .cm-layout, .occ-layout { grid-template-columns: minmax(0, 1fr); }
-  .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   body { grid-template-columns: minmax(0, 1fr); }
@@ -415,5 +441,8 @@ input[type="search"] { height: 36px; min-width: 240px; padding: 0 12px; border-r
   .workspace { padding: 16px 16px 96px; }
   .charts-2col, .kpi-row { grid-template-columns: minmax(0, 1fr); }
   .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .group-share { grid-template-columns: minmax(0, 1fr); }
+  .knn-row { grid-template-columns: 24px 96px minmax(0, 1fr) 52px; }
+  .vote-row { grid-template-columns: 112px minmax(0, 1fr) 40px; }
   .cover-lab .row.between { flex-wrap: wrap; }
 }

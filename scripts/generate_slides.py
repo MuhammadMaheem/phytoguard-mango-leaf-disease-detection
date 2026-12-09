@@ -295,151 +295,249 @@ def build() -> None:
     # 1 title
     s = new_slide(dark=True)
     k = text(s, f"{c.LINKS['course']} · Assignment No. 3", 0.8, 1.0, 9, 0.4, 16, MINT, bold=True)
-    t = text(s, "Which reads a sick leaf better:\nan RNN or XGBoost?", 0.8, 1.65, 11.8, 2.2, 48, WHITE, bold=True)
+    t = text(s, "Which reads a sick leaf better:\nkNN or XGBoost?", 0.8, 1.65, 11.8, 2.2, 48, WHITE, bold=True)
     sub = text(s, f"Mango leaf disease classification · {d['total_images']:,} images · {d['num_classes']} classes",
                0.8, 4.05, 11, 0.4, 20, MINT)
-    who = text(s, "\n".join(c.authors()), 0.8, 4.65, 11, 0.8, 17, WHITE)
-    l1 = link_line(s, "Notebook (GitHub)", "notebook", 0.7, 5.75, 12.5, dark=True, size=13)
-    l2 = link_line(s, "Code", "code", 0.7, 6.2, 12.5, dark=True, size=13)
-    add_motion(s, [k, t, sub, who, l1, l2])
-    notes(s, "Two very different algorithms on one plant dataset. Which does better, and why?")
+    who = text(s, "\n".join(c.authors()), 0.8, 4.65, 11, 1.0, 17, WHITE)
+    l1 = link_line(s, "Kaggle notebook", "kaggle", 0.7, 5.75, 12.5, dark=True, size=13)
+    l2 = link_line(s, "Notebook (GitHub)", "notebook", 0.7, 6.15, 12.5, dark=True, size=13)
+    l3 = link_line(s, "Code", "code", 0.7, 6.55, 12.5, dark=True, size=13)
+    add_motion(s, [k, t, sub, who, l1, l2, l3])
+    notes(s, "Introduce the group and the question: we compare two classic algorithms, kNN and XGBoost, "
+          "on photographs of mango leaves. The next slides go in order: the problem, the data, the features, "
+          "the two models, how we measured them, the results and the app.")
 
-    # 2 task
-    s = new_slide("The task and what was built", "OVERVIEW")
-    items = [("RNN + XGBoost", "on a Plants / Fruits dataset: mango leaves"),
-             (f"{c.EPOCHS} epochs", "RNN training (minimum asked: 50)"),
-             ("Comparison", "Word report and these slides"),
-             ("Working app", "live diagnosis in the browser")]
-    shapes = [labelled_card(s, 0.6 + i * 3.07, 1.85, 2.9, 1.75, h_, b, head_size=22, body_size=14)
-              for i, (h_, b) in enumerate(items)]
+    # 2 problem
+    s = new_slide("The problem: tell what is wrong with a leaf from a photo", "1 · THE PROBLEM")
+    flow = [("Input", "one photo of a mango leaf"), ("The model", "learned from labelled examples"),
+            ("Output", "one of 8 conditions\n(7 problems + healthy)")]
+    shapes = []
+    for i, (head, body) in enumerate(flow):
+        shapes.append(labelled_card(s, 0.6 + i * 4.2, 1.65, 3.5, 1.5, head, body, head_size=20, body_size=15))
+        if i < 2:
+            shapes.append(card(s, 4.2 + i * 4.2, 2.25, 0.4, 0.38, fill=GREEN, border=GREEN, shape=MSO_SHAPE.RIGHT_ARROW))
     shapes.append(bullet_list(s, [
-        f"Result: RNN {c.pct(c.RNN['accuracy'])} and XGBoost {c.pct(c.XGB['accuracy'])} accuracy on {c.TEST_N} unseen images.",
-        "KNN and a decision tree were added as extra baselines.",
-        f"The full run trains on a laptop CPU in {c.duration(c.T['total'])}.",
-    ], 0.6, 4.2, 12, 2.4, size=20))
+        "Why it matters: spotting a disease early lets a farmer treat the right problem before it spreads.",
+        "Type of problem: supervised, multi-class classification. Supervised: every training photo has its correct label. Classification: the answer is a category, not a number (that would be regression).",
+        "How we judge success: the share of leaves the model gets right on photos it has never seen.",
+        "The assignment: apply kNN and XGBoost, train kNN for at least 50 epochs, compare them in a report and slides.",
+    ], 0.6, 3.6, 12.1, 3.2, size=18))
     add_motion(s, shapes)
+    notes(s, "Supervised means we show the computer many photos with known answers, and it learns the pattern. "
+          "Classification means the output is one label from a fixed list; regression would predict a number such as leaf area, "
+          "and linear regression fits a line to numbers. Logistic regression, despite its name, is also a classification method. "
+          "Multi-class means more than two possible answers. kNN and XGBoost can do both regression and classification; here we use them as classifiers. "
+          "Success is measured on unseen photos, not on the ones it learned from.")
 
-    # 3 dataset
-    s = new_slide(f"MangoLeafBD: {d['num_classes']} conditions, 500 images each", "DATASET")
-    pic = picture(s, c.FIG / "samples.png", 0.6, 1.55, 12.1, 4.9)
-    cap = link_line(s, "Source", c.DATASET_URL, 0.5, 6.6, 11.5, size=13)
-    add_motion(s, [pic, cap], "push")
-    notes(s, "Seven diseases or pest damage types plus healthy leaves.")
+    # 3 roadmap
+    s = new_slide("Our plan, in the order of this talk", "2 · ROADMAP")
+    steps = [("1  Data", "8 classes, 4,000 photos"), ("2  Clean split", "no twin leaves across sets"),
+             ("3  Features", f"photo → {c.N_FEATURES} numbers"), ("4  Models", "kNN and XGBoost"),
+             ("5  Measure", "accuracy, F1, mistakes"), ("6  App", "live diagnosis")]
+    shapes = []
+    for i, (head, body) in enumerate(steps):
+        x, y = 0.6 + (i % 3) * 4.2, 1.7 + (i // 3) * 2.2
+        shapes.append(labelled_card(s, x, y, 3.7, 1.7, head, body, head_size=22, body_size=16))
+    shapes.append(text(s, "Both models always get exactly the same inputs, so the comparison is fair.",
+                       0.6, 6.25, 12, 0.5, 18, GREEN, bold=True))
+    add_motion(s, shapes)
+    notes(s, "A short map of the talk. The rule that runs through everything: identical data, identical split, identical features for both models.")
 
-    # 4 leakage
-    s = new_slide("The same leaf was hiding in train and test", "DATA QUALITY")
+    # 4 dataset
+    s = new_slide(f"The data: MangoLeafBD, {d['num_classes']} conditions, 500 images each", "3 · DATASET")
+    pic = picture(s, c.FIG / "samples.png", 0.6, 1.5, 12.1, 4.6)
+    cap = link_line(s, "Source", c.DATASET_URL, 0.5, 6.3, 11.5, size=13)
+    facts = text(s, f"{d['total_images']:,} colour photos · balanced classes · average size about "
+                 f"{d['avg_width']:.0f}×{d['avg_height']:.0f} pixels · Plants / Fruits category", 0.6, 6.7, 12, 0.4, 14, MUTED)
+    add_motion(s, [pic, cap, facts], "push")
+    notes(s, "Seven diseases or pest damages plus healthy leaves, 500 photos each, so no class dominates. "
+          "To a computer each photo is just a grid of numbers (red, green, blue for every pixel).")
+
+    # 5 leakage problem
+    s = new_slide("A hidden problem: the same leaf is in many photos", "4 · DATA QUALITY")
     pic = picture(s, c.FIG / "duplicate_pair.png", 0.6, 1.55, 7.2, 3.3)
     big = labelled_card(s, 8.2, 1.6, 4.5, 2.25, f"{a['leaked_test_images_random_split']} of {a['test_size']}",
                         "test images had a twin in training or validation under a random split",
                         fill=FOREST, head_color=MINT, body_color=WHITE, head_size=44, body_size=15)
-    fix = bullet_list(s, [
-        f"Fix: find twins by keypoint matching, giving {d['photo_groups']:,} photo groups.",
-        f"A group stays on one side: {split['train']:,} train, {split['val']} validation, {split['test']} test.",
-        "All scores that follow use this grouped split.",
-    ], 8.2, 4.1, 4.5, 2.8, size=15)
+    why = bullet_list(s, [
+        "Copies, burst shots, zooms and rotations of one leaf are all in the dataset.",
+        "If a twin sits in training, the test is no longer a fair exam: the model can just remember it.",
+        "This is called data leakage, and it makes scores look better than they are.",
+    ], 0.6, 5.1, 7.4, 2.2, size=15)
     audit = grid_table(s, [["Test accuracy", "Random split", "Grouped split"]] + [
-        [n.replace(" (BiGRU)", ""), c.pct(a["random_split_accuracy"][n]), c.pct(a["grouped_split_accuracy"][n])]
-        for n in ("RNN (BiGRU)", "XGBoost")], 0.6, 5.2, 7.2, [0.34, 0.33, 0.33], row_h=0.45)
-    add_motion(s, [pic, big, fix, audit])
-    notes(s, c.audit_sentence())
+        [n, c.pct(a["random_split_accuracy"][n]), c.pct(a["grouped_split_accuracy"][n])]
+        for n in ("kNN", "XGBoost")], 8.2, 4.2, 4.5, [0.34, 0.33, 0.33], row_h=0.5, size=14)
+    add_motion(s, [pic, big, why, audit])
+    notes(s, c.audit_sentence() + " Leakage matters most for kNN, which literally looks up the most similar stored photo.")
 
-    # 5 pipeline
-    s = new_slide("From one photo to a diagnosis", "PIPELINE")
-    flow = [("Leaf photo", "resized to 224×224"), ("MobileNetV3", "pretrained, frozen: 7×7×576 map"),
-            ("Two inputs", "626-number table and 14-step sequence"), ("Models", "XGBoost: table. RNN: sequence"),
-            ("Diagnosis", "class, confidence, field advice")]
+    # 6 the fix + split
+    s = new_slide("The fix: group the twins, then split", "4 · DATA QUALITY")
+    fixes = [("1  Propose", "look-alike photos found by comparing feature numbers"),
+             ("2  Verify", "ORB keypoints + RANSAC confirm it is the same leaf (even rotated or zoomed)"),
+             ("3  Group", f"{d['photo_groups']:,} photo groups; a group never crosses sets")]
     shapes = []
-    for i, (head, body) in enumerate(flow):
-        shapes.append(labelled_card(s, 0.6 + i * 2.5, 2.0, 2.1, 2.1, head, body, head_size=17, body_size=13))
-        if i < len(flow) - 1:
-            shapes.append(card(s, 2.74 + i * 2.5, 2.88, 0.32, 0.34, fill=GREEN, border=GREEN, shape=MSO_SHAPE.RIGHT_ARROW))
-    shapes.append(bullet_list(s, [
-        "The table adds 50 hand-made numbers: colour histograms and statistics, greenness indices, edge and lesion measures.",
-        "A pretrained network means a few thousand images are enough and no GPU is needed.",
-    ], 0.6, 4.75, 12, 1.8, size=18))
+    for i, (head, body) in enumerate(fixes):
+        shapes.append(labelled_card(s, 0.6 + i * 4.1, 1.6, 3.7, 1.6, head, body, head_size=19, body_size=13))
+        if i < 2:
+            shapes.append(card(s, 4.38 + i * 4.1, 2.25, 0.3, 0.34, fill=GREEN, border=GREEN, shape=MSO_SHAPE.RIGHT_ARROW))
+    roles = [(f"Train · {split['train']:,}", "the model learns from these", TINT),
+             (f"Validation · {split['val']}", "we compare settings and pick the model", TINT),
+             (f"Test · {split['test']}", "the final exam: used once, at the end", FOREST)]
+    for i, (head, body, fill) in enumerate(roles):
+        dark = fill == FOREST
+        shapes.append(labelled_card(s, 0.6 + i * 4.1, 3.7, 3.7, 1.6, head, body, fill=fill,
+                                    head_color=MINT if dark else INK, body_color=WHITE if dark else MUTED,
+                                    head_size=20, body_size=14))
+    shapes.append(text(s, "Stratified: every set keeps the same mix of the 8 classes. Detection is automatic, so a few twins may remain.",
+                       0.6, 5.7, 12.1, 0.8, 16, MUTED))
     add_motion(s, shapes)
+    notes(s, "Analogy: training is practice, validation is a mock exam used to choose a study plan, the test is the real exam you only sit once.")
 
-    # 6 RNN
-    s = new_slide("RNN: reading the leaf strip by strip", "MODEL 1")
-    label = text(s, "7 rows, then 7 columns = 14 time steps", 0.7, 1.55, 5.4, 0.35, 15, MUTED, bold=True)
-    strips = []
-    for r in range(7):
-        strips.append(card(s, 0.7, 2.1 + r * 0.38, 2.64, 0.33, fill=TINT if r % 2 else MINT, border=GREEN,
-                           shape=MSO_SHAPE.RECTANGLE))
-    for col in range(7):
-        strips.append(card(s, 3.6 + col * 0.38, 2.1, 0.33, 2.64, fill=TINT if col % 2 else MINT, border=GREEN,
-                           shape=MSO_SHAPE.RECTANGLE))
-    layers = ["Projection 576 → 256", "2-layer bidirectional GRU, 160 each way", "Attention + average pooling",
-              "Classifier → 8 classes"]
-    boxes = [labelled_card(s, 6.8, 1.55 + i * 0.85, 5.9, 0.7, layer, head_size=16) for i, layer in enumerate(layers)]
-    pts = bullet_list(s, [
-        "Bidirectional: each strip is understood with what comes before and after it.",
-        "Attention: the model weights the steps it reads, and the app displays the weights.",
-        f"AdamW, cosine learning rate, dropout 0.35, {c.EPOCHS} epochs with no early stopping.",
-    ], 0.6, 5.15, 12, 1.8, size=17)
-    add_motion(s, [label, *strips, *boxes, pts])
-    notes(s, "An image has no real time order. The strips are treated as a sequence so a recurrent model can be applied. "
-          "Attention weights sit on the GRU state at each step, which also carries information from nearby strips.")
+    # 7 features
+    s = new_slide(f"Features: turning a photo into {c.N_FEATURES} numbers", "5 · FEATURES")
+    pic = picture(s, c.FIG / "features_demo.png", 0.5, 1.45, 12.3, 2.9)
+    rows = [["Group", "Numbers", "What it tells us"],
+            ["Colour (HSV, Lab, RGB)", "47", "yellowing, browning, pale or dark leaf"],
+            ["Greenness and spots", "8", "share of dark, white, brown, yellow, green pixels"],
+            ["Edges and texture (LBP)", "14", "rough, powdery or sooty surface; outline of lesions"],
+            ["Colour layout (3×3 grid)", "27", "where on the leaf the colour is"]]
+    tbl = grid_table(s, rows, 0.6, 4.6, 12.1, [0.34, 0.14, 0.52], row_h=0.44, size=14)
+    note = text(s, "No neural network: only OpenCV and NumPy. Every number can be explained.", 0.6, 6.95, 12, 0.35, 14, GREEN, bold=True)
+    add_motion(s, [pic, tbl, note])
+    notes(s, "A model cannot read pictures directly, so we measure the things a plant doctor would look at: colour, spots, edges and texture. "
+          "The five panels show four of the measurements on one real leaf.")
 
-    # 7 XGBoost
-    s = new_slide("XGBoost: many small trees, each fixing mistakes", "MODEL 2")
-    steps = [("Start", "equal chance for all 8"), ("Round 1", "first rough rules"),
-             ("Round 2", "fits what is still wrong"), (f"Round {c.XGB['best_params']['best_iteration'] + 1}", f"sum = answer (best of {c.ROUNDS} trained)")]
-    shapes = []
+    # 8 scaling
+    s = new_slide("Before kNN: put every feature on the same scale", "5 · FEATURES")
+    left = card(s, 0.6, 1.6, 5.9, 3.6)
+    lh = text(s, "Without scaling", 0.9, 1.85, 5, 0.4, 20, bold=True)
+    lb = bullet_list(s, ["Feature A (a share) goes 0 to 1.", "Feature B (an edge value) goes 0 to 200.",
+                         "Distances are dominated by B; A is ignored."], 0.9, 2.45, 5.3, 2.6, size=17)
+    right = card(s, 6.8, 1.6, 5.9, 3.6, fill=TINT, border=TINT)
+    rh = text(s, "With standardising", 7.1, 1.85, 5, 0.4, 20, bold=True)
+    rb = bullet_list(s, ["value = (value − mean) ÷ spread.", "Every feature now has mean 0 and spread 1.",
+                         "All features get a fair say in the distance."], 7.1, 2.45, 5.3, 2.6, size=17)
+    ex = text(s, "Example: leaf A has B = 120, leaf C has B = 140. The raw gap is 20. In spread units (spread 40) it is only 0.5.",
+              0.6, 5.55, 12.1, 0.9, 17, MUTED)
+    add_motion(s, [left, lh, lb, right, rh, rb, ex])
+    notes(s, "The scaler is learned on the training set only, then applied to validation and test, so nothing leaks from the exam into the study material. XGBoost does not need scaling.")
+
+    # 9 kNN how
+    s = new_slide("kNN: ask the most similar leaves", "6 · MODEL 1")
+    pic = picture(s, c.FIG / "knn_toy.png", 0.5, 1.45, 12.3, 3.5)
+    steps = [("1. Scale", "same scale for all features"),
+             ("2. Find neighbours", f"k closest training leaves ({c.SWEEP['metric']} distance)"),
+             ("3. Vote", "the most common class wins")]
+    shapes = [pic]
     for i, (head, body) in enumerate(steps):
-        shapes.append(labelled_card(s, 0.6 + i * 3.1, 1.65, 2.7, 1.3, head, body))
-        if i < 3:
-            shapes.append(card(s, 3.37 + i * 3.1, 2.13, 0.28, 0.34, fill=GREEN, border=GREEN, shape=MSO_SHAPE.RIGHT_ARROW))
-    params = c.XGB["best_params"]
-    shapes.append(grid_table(s, [["Setting", "Value"]] + [[k_.replace("_", " "), v] for k_, v in params.items()],
-                             0.6, 3.35, 5.2, [0.62, 0.38], row_h=0.4))
-    shapes.append(bullet_list(s, [
-        "Input: the 626-number table.",
-        "3 settings compared on validation, then 5-fold cross-validation.",
-        "L1 and L2 penalties plus row and column sampling limit overfitting.",
-        "Early stopping watches validation loss.",
-    ], 6.4, 3.45, 6.3, 3.2, size=17))
+        shapes.append(labelled_card(s, 0.6 + i * 4.1, 5.2, 3.7, 1.3, head, body, head_size=18, body_size=13))
+    shapes.append(text(s, "kNN is “lazy”: fitting only stores the training leaves. All the work happens when a new leaf arrives.",
+                       0.6, 6.7, 12.1, 0.5, 14, MUTED))
     add_motion(s, shapes)
+    notes(s, "The picture is an illustration with made-up points; the numbers in each title are the votes Healthy / Anthracnose / Sooty Mould. The black star is a new leaf. With k=1 one stray neighbour decides; with a larger k the vote becomes steadier.")
 
-    # 8 training curves
-    s = new_slide(f"Training: {c.EPOCHS} epochs and {c.ROUNDS} boosting rounds", "LEARNING")
-    rnn, xgb = c.M["training_curves"]["rnn"], c.M["training_curves"]["xgboost"]
-    left = chart(s, XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, [str(i + 1) for i in range(len(rnn["train_loss"]))],
-                 [("Train", rnn["train_loss"]), ("Validation", rnn["val_loss"])],
-                 0.5, 1.55, 6.15, 4.7, [BLUE, RED], title="RNN loss per epoch", number_format="0.0")
+    # 10 kNN settings + no epochs
+    s = new_slide("kNN has no epochs: so we ran 50 steps", "6 · MODEL 1")
+    left = card(s, 0.6, 1.6, 6.0, 4.1)
+    lh = text(s, "Why no epochs?", 0.9, 1.85, 5.4, 0.4, 20, bold=True)
+    lb = bullet_list(s, [
+        "An epoch is one full pass of training that adjusts a model's weights.",
+        "kNN has no weights. Fitting just stores the photos, so there is nothing to repeat.",
+        f"To honour “50 epochs” honestly we ran {c.KNN_STEPS} steps: k = 1 to {c.KNN_STEPS}, refitting and scoring at every step.",
+    ], 0.9, 2.45, 5.4, 4.0, size=16)
+    rows = [["Setting", "Chosen"], ["k (neighbours)", c.BEST_K], ["Voting", c.SWEEP["weights"]],
+            ["Distance", c.SWEEP["metric"]], ["Scaling", "standardised"], ["Chosen by", "5-fold grouped CV"]]
+    tbl = grid_table(s, rows, 6.9, 1.7, 5.8, [0.5, 0.5], row_h=0.5, size=16)
+    why = text(s, (c.knn_k_note().split(". ")[0] + ".") if c.BEST_K == 1 else f"Each answer is a vote among {c.BEST_K} neighbours.",
+               6.9, 5.1, 5.8, 1.4, 15, MUTED)
+    add_motion(s, [left, lh, lb, tbl, why])
+    notes(s, "Say this clearly to the examiner: kNN is not trained by epochs. Each step changes k, a model setting, and we measure the accuracy, which gives a curve like a training curve.")
+
+    # 11 XGBoost how
+    s = new_slide("XGBoost: many small trees, each fixing mistakes", "7 · MODEL 2")
+    pic = picture(s, c.FIG / "boosting_demo.png", 0.5, 1.5, 7.3, 3.5)
+    steps = [("A tree", "a flowchart of yes/no questions about the features"),
+             ("Boosting", "add one small tree at a time, each fixing what is still wrong"),
+             ("The answer", "sum of all trees → probability for each class")]
+    shapes = [pic]
+    for i, (head, body) in enumerate(steps):
+        shapes.append(labelled_card(s, 8.1, 1.5 + i * 1.2, 4.6, 1.05, head, body, head_size=16, body_size=12))
+    shapes.append(bullet_list(s, [
+        "The line is real: one test leaf, our trained model. Confidence in the true class grows as trees are added.",
+        "Penalties (L1, L2) and sampling of rows and columns stop it from memorising.",
+    ], 0.6, 5.35, 12.1, 1.8, size=16))
+    add_motion(s, shapes)
+    notes(s, "Boosting is a team of weak learners: each small tree is not very smart, but each one corrects the previous team's errors.")
+
+    # 12 XGBoost settings
+    s = new_slide("XGBoost: how it was set up", "7 · MODEL 2")
+    params = c.XGB["best_params"]
+    tbl = grid_table(s, [["Setting", "Value"]] + [[k_.replace("_", " "), v] for k_, v in params.items()],
+                     0.6, 1.6, 5.4, [0.62, 0.38], row_h=0.46, size=15)
+    pts = bullet_list(s, [
+        f"Input: the same {c.N_FEATURES}-number table as kNN.",
+        "3 candidate settings compared on the validation set; the best was checked with 5-fold grouped cross-validation.",
+        f"Up to {c.M['models']['XGBoost']['best_params']['best_iteration'] + 1 if c.M['models']['XGBoost']['best_params']['best_iteration'] + 1 >= 900 else c.ROUNDS} rounds, "
+        "stopping early if validation loss stops improving for 25 rounds.",
+        "Learning rate is small, so each tree makes only a small correction.",
+    ], 6.4, 1.7, 6.3, 5.0, size=17)
+    add_motion(s, [tbl, pts])
+
+    # 13 training curves
+    s = new_slide(f"Training: {c.KNN_STEPS} kNN steps and {c.ROUNDS} boosting rounds", "8 · TRAINING")
+    knn, xgb = c.SWEEP, c.M["training_curves"]["xgboost"]
+    left = chart(s, XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, [str(k_) for k_ in knn["k"]],
+                 [("Cross-validation", [round(v * 100, 2) for v in knn["cv_acc"]]),
+                  ("Validation", [round(v * 100, 2) for v in knn["val_acc"]])],
+                 0.5, 1.55, 6.15, 4.7, [ORANGE, BLUE], title="kNN accuracy (%) at each step k", number_format="0")
     right = chart(s, XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, [str(i + 1) for i in range(len(xgb["train_mlogloss"]))],
                   [("Train", xgb["train_mlogloss"]), ("Validation", xgb["val_mlogloss"])],
-                  6.75, 1.55, 6.15, 4.7, [GREEN, ORANGE], title="XGBoost log loss per round", number_format="0.0")
-    cap = text(s, f"RNN weights are kept from epoch {c.RNN_BEST_EPOCH}, where validation loss was lowest.",
-               0.6, 6.45, 11, 0.4, 15, MUTED)
+                  6.75, 1.55, 6.15, 4.7, [GREEN, BLUE], title="XGBoost log loss per round", number_format="0.0")
+    cap = text(s, f"Left: each step is one value of k; chosen k = {c.BEST_K} (best cross-validation accuracy). "
+               "Right: loss falls as trees are added (lower is better).", 0.6, 6.45, 12, 0.6, 15, MUTED)
     add_motion(s, [left, right, cap])
+    notes(s, "Left: kNN accuracy at each step. Here it falls as k grows. Right: XGBoost's error shrinks quickly then flattens.")
 
-    # 9 comparison table
-    s = new_slide("Head to head on the test set", "RESULTS")
-    rows = [["Measure", "RNN (BiGRU)", "XGBoost", "Better"]] + [list(r) for r in c.COMPARISON]
+    # 14 how we measure
+    s = new_slide("How we measure: beyond “percent correct”", "9 · EVALUATION")
+    pic = picture(s, c.FIG / "metrics_demo.png", 0.5, 1.5, 5.9, 3.6)
+    defs = bullet_list(s, [
+        "Accuracy: share of all leaves classified correctly.",
+        "Precision: when it says “Anthracnose”, how often is it right?",
+        "Recall: of the real Anthracnose leaves, how many did it find?",
+        "F1: one number balancing precision and recall; macro F1 averages the 8 classes equally.",
+        "Confusion matrix: a table of what was predicted against what is true.",
+        "Log loss and ROC-AUC: how good the probabilities are, not just the final answer.",
+    ], 6.6, 1.5, 6.2, 5.0, size=15, gap=8)
+    cap = text(s, "Illustration with two classes; our real matrices have 8.", 0.6, 5.3, 5.8, 0.4, 13, MUTED)
+    add_motion(s, [pic, defs, cap])
+    notes(s, "Accuracy alone can hide problems when classes differ in size; here classes are balanced, so accuracy and macro F1 agree closely. Always report mistakes too.")
+
+    # 15 comparison table
+    s = new_slide("Head to head on the test set", "10 · RESULTS")
+    rows = [["Measure", "kNN", "XGBoost", "Better"]] + [list(r) for r in c.COMPARISON]
     tbl = grid_table(s, rows, 0.6, 1.55, 12.1, [0.34, 0.25, 0.25, 0.16], row_h=0.41, size=15,
-                     highlight=lambda r, col: r > 0 and ((col == 1 and rows[r][3] == "RNN")
+                     highlight=lambda r, col: r > 0 and ((col == 1 and rows[r][3] == "kNN")
                                                          or (col == 2 and rows[r][3] == "XGBoost")))
     verdict = text(s, c.accuracy_verdict(), 0.6, 6.3, 11.4, 0.65, 17, GREEN, bold=True)
     add_motion(s, [tbl, verdict])
+    notes(s, "Both are near 98 percent. A difference of a couple of images on one test set is not a firm win. " + c.knn_k_note())
 
-    # 10 baselines chart
-    s = new_slide("Against simpler baselines", "RESULTS")
-    names = list(c.M["models"])
-    accuracy = [round(c.M["models"][n]["accuracy"] * 100, 2) for n in names]
-    macro = [round(c.M["models"][n]["f1_macro"] * 100, 2) for n in names]
-    low = max(0, int(min(accuracy + macro) // 5 * 5 - 5))
-    bars = chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, names, [("Accuracy %", accuracy), ("Macro F1 %", macro)],
-                 0.6, 1.5, 12.1, 4.8, [GREEN, BLUE], value_range=(low, 102), labels=True, number_format="0.0", size=14)
-    cap = text(s, "The axis does not start at zero, so gaps look larger than they are. KNN and the tree are extras.",
-               0.6, 6.5, 11, 0.4, 14, MUTED)
+    # 16 per-class F1
+    s = new_slide("Per-class F1 score", "10 · RESULTS")
+    f1_knn = [round(c.KNN["per_class"][k_]["f1"] * 100, 2) for k_ in c.CLASSES]
+    f1_xgb = [round(c.XGB["per_class"][k_]["f1"] * 100, 2) for k_ in c.CLASSES]
+    low = max(0, int(min(f1_knn + f1_xgb) // 5 * 5 - 5))
+    bars = chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, c.CLASSES, [("kNN", f1_knn), ("XGBoost", f1_xgb)],
+                 0.6, 1.5, 12.1, 4.8, [ORANGE, GREEN], value_range=(low, 102), labels=True, number_format="0.0", size=13)
+    cap = text(s, "The axis does not start at zero, so gaps look larger than they are.", 0.6, 6.5, 11, 0.4, 14, MUTED)
     add_motion(s, [bars, cap], "push")
 
-    # 11 confusion
-    s = new_slide("Where the mistakes are", "ERROR ANALYSIS")
+    # 17 confusion
+    s = new_slide("Where the mistakes are", "10 · RESULTS")
     short = ["Anth.", "Canker", "Weevil", "Die B.", "Midge", "Healthy", "Mildew", "Sooty"]
     shapes = []
-    for i, (name, model) in enumerate((("RNN", c.RNN), ("XGBoost", c.XGB))):
+    for i, (name, model) in enumerate((("kNN", c.KNN), ("XGBoost", c.XGB))):
         x = 0.5 + i * 6.25
         shapes.append(text(s, f"{name}: {c.errors(model)} mistake{'' if c.errors(model) == 1 else 's'} (rows actual, columns predicted)",
                            x, 1.55, 6, 0.35, 14, bold=True))
@@ -448,14 +546,30 @@ def build() -> None:
         shapes.append(grid_table(s, rows, x, 2.0, 6.05, [0.152] + [0.106] * 8, row_h=0.43, size=10,
                                  highlight=lambda r, col: r > 0 and col == r))
     parts = []
-    for name, model in (("RNN", c.RNN), ("XGBoost", c.XGB)):
+    for name, model in (("kNN", c.KNN), ("XGBoost", c.XGB)):
         worst = min(c.CLASSES, key=lambda k_: model["per_class"][k_]["f1"])
         parts.append(f"{name}: {worst} (F1 {c.pct(model['per_class'][worst]['f1'])})")
     shapes.append(text(s, "Hardest class.  " + "   ·   ".join(parts), 0.6, 6.35, 11.4, 0.4, 16, MUTED))
     add_motion(s, shapes)
+    notes(s, "The diagonal (highlighted) is correct answers. Anything off the diagonal is a mistake: the row is the true class, the column is what the model said.")
 
-    # 12 time
-    s = new_slide(f"Training time on a laptop: {c.duration(c.T['total'])}", "COST")
+    # 18 what we learned
+    s = new_slide("What the results teach us", "10 · RESULTS")
+    shares = sorted(c.M["feature_importance"]["group_share_pct"].items(), key=lambda kv: -kv[1])
+    bars = chart(s, XL_CHART_TYPE.BAR_CLUSTERED, [g for g, _ in shares][::-1], [("share %", [v for _, v in shares][::-1])],
+                 0.5, 1.5, 6.4, 4.6, [GREEN], legend=False, labels=True, number_format="0", title="XGBoost: which feature groups it relied on (% of gain)", size=12)
+    pts = bullet_list(s, [
+        "Colour carries most of the signal for XGBoost; texture and layout add the rest.",
+        (f"kNN did best with k = {c.BEST_K}: " + ("the closest single leaf decides, which suggests photos of one class look alike (background, light)."
+                                               if c.BEST_K == 1 else "a small vote works best.")),
+        f"Leakage was real: the same models score {c.pct(a['random_split_accuracy']['kNN'])} / {c.pct(a['random_split_accuracy']['XGBoost'])} on a random split.",
+        "Hand-made features were enough for this dataset; no neural network was needed.",
+    ], 7.1, 1.55, 5.7, 5.2, size=16, gap=9)
+    add_motion(s, [bars, pts])
+    notes(s, "Feature importance is XGBoost's own measure of how much each feature group helped reduce error. It describes this model, not a law of nature.")
+
+    # 19 time
+    s = new_slide(f"Training time on a laptop: {c.duration(c.T['total'])}", "11 · COST")
     stages = [(c.stage_label(k_), round(v / 60, 2)) for k_, v in c.T.items() if k_ != "total"][::-1]
     bars = chart(s, XL_CHART_TYPE.BAR_CLUSTERED, [n for n, _ in stages], [("minutes", [v for _, v in stages])],
                  0.5, 1.45, 8.6, 5.45, [GREEN], legend=False, labels=True, number_format="0.0", size=12)
@@ -464,64 +578,76 @@ def build() -> None:
                        "No GPU used\nBar values are minutes", body_size=14)
     add_motion(s, [bars, hw])
 
-    # 13 application
-    s = new_slide("The application: a live diagnosis lab", "SOFTWARE")
+    # 20 how a photo flows through the app
+    s = new_slide("The application: what happens to one photo", "12 · SOFTWARE")
+    flow = [("Upload", "photo sent to the FastAPI server"), ("Features", f"the same {c.N_FEATURES} numbers are computed"),
+            ("Both models", "XGBoost and kNN each answer"), ("Explain", "kNN neighbours, XGBoost rounds, heatmap"),
+            ("Verdict", "class, confidence, advice")]
+    shapes = []
+    for i, (head, body) in enumerate(flow):
+        shapes.append(labelled_card(s, 0.5 + i * 2.5, 1.7, 2.15, 1.7, head, body, head_size=17, body_size=12))
+        if i < len(flow) - 1:
+            shapes.append(card(s, 2.68 + i * 2.5, 2.4, 0.3, 0.32, fill=GREEN, border=GREEN, shape=MSO_SHAPE.RIGHT_ARROW))
+    shapes.append(bullet_list(s, [
+        "The same feature code runs in training and in the app, so what the model saw in training matches what it sees live.",
+        "The “best model” shown first was chosen on the validation set, never on the test set.",
+        "It runs offline on a laptop; each photo takes about a second.",
+    ], 0.6, 4.0, 12.1, 3.0, size=18))
+    add_motion(s, shapes)
+
+    # 21 app screenshot
+    s = new_slide("The live diagnosis screen", "12 · SOFTWARE")
     pic = picture(s, c.SHOTS / "diagnosis.png", 0.5, 1.45, 8.7, 5.5)
     pts = bullet_list(s, [
         "Upload or paste any leaf photo.",
-        "Four models answer side by side with confidence.",
+        "Both models answer side by side with confidence.",
         "Paint over a lesion and diagnose again.",
         "Greenness and edge views, zoom, leaf measurements.",
         "Disease cause and treatment advice.",
-        "Runs offline on a laptop.",
     ], 9.4, 1.7, 3.4, 5.0, size=16)
     add_motion(s, [pic, pts], "push")
 
-    # model graph
-    s = new_slide("Watch the models think", "LIVE MODEL GRAPH")
+    # 22 model graph
+    s = new_slide("Watch the models think", "12 · SOFTWARE")
     pic = picture(s, c.SHOTS / "flow.png", 0.9, 1.4, 11.5, 4.5)
     pts = bullet_list(s, [
-        "Every diagnosis lights up step by step: photo, features, four models, verdict.",
+        "Every diagnosis lights up step by step: photo, features, two models, verdict.",
         "Click any step to see its real numbers; replay it slowly or one step at a time.",
     ], 0.9, 6.05, 11.5, 1.1, size=17)
     add_motion(s, [pic, pts])
 
-    # 14 inside
-    s = new_slide("Opening the black box", "EXPLAINABILITY")
-    with Image.open(c.SHOTS / "inside.png") as shot:  # split the tall capture so both halves stay readable
-        shot.crop((0, 84, shot.width - 18, 862)).save(c.FIG / "inside_models.png")
-        shot.crop((0, 862, shot.width - 18, 1428)).save(c.FIG / "inside_heatmap.png")
-    pic = picture(s, c.FIG / "inside_models.png", 0.4, 1.45, 6.8, 5.5)
-    heat = picture(s, c.FIG / "inside_heatmap.png", 7.4, 1.45, 5.5, 2.7)
+    # 23 inside
+    s = new_slide("Opening the black box", "12 · SOFTWARE")
+    pic = picture(s, c.SHOTS / "inside_models.png", 0.4, 1.45, 8.2, 3.5)
+    heat = picture(s, c.SHOTS / "inside_heatmap.png", 0.4, 5.05, 5.0, 2.2)
     pts = bullet_list(s, [
-        "RNN: watch the 14 strips and their attention.",
+        "kNN: see the neighbours that decided the answer.",
         "XGBoost: watch confidence change as trees are added.",
         "Heatmap: cover patches to see what a model needs.",
         "Plus training replay, error drill-down and a 3D feature space.",
-    ], 7.4, 4.35, 5.4, 2.8, size=16)
+    ], 8.9, 1.6, 4.0, 5.4, size=16)
     add_motion(s, [pic, heat, pts], "push")
 
-    # 15 code
-    s = new_slide("How the code is organised", "SOFTWARE")
+    # 24 code
+    s = new_slide("How the code is organised", "13 · CODE")
     rows = [["File", "Job"],
             ["src/dataset.py, src/dedup.py", "download, check, group duplicates, split"],
-            ["src/features.py", "CNN features and 50 hand-made measures"],
-            ["src/rnn_model.py", "the BiGRU with attention and its training loop"],
-            ["src/train_pipeline.py", "tuning, cross-validation, training, evaluation, timing"],
-            ["src/inference.py", "loads the four models; explanations"],
+            ["src/features.py", f"the {c.N_FEATURES} hand-made colour and texture measures"],
+            ["src/train_pipeline.py", "tuning, cross-validation, the kNN 50 steps, XGBoost, evaluation, timing"],
+            ["src/inference.py", "loads both models; explanations"],
             ["app/main.py", "FastAPI server: predict, occlusion, metrics"],
             ["app/static/", "dashboard and animated model graph (HTML, CSS, JavaScript)"],
-            ["tests/", "split, epoch-count and API checks"],
+            ["tests/", "split, 50-step, no-neural-network and API checks"],
             ["Plant_Disease_ML_Pipeline.ipynb", "the whole training run, with outputs"]]
-    tbl = grid_table(s, rows, 0.6, 1.6, 12.1, [0.36, 0.64], row_h=0.48, size=15)
+    tbl = grid_table(s, rows, 0.6, 1.6, 12.1, [0.36, 0.64], row_h=0.5, size=15)
     add_motion(s, [tbl])
 
-    # 16 live demo
-    s = new_slide("Live demo", "DEMONSTRATION")
+    # 25 live demo
+    s = new_slide("Live demo", "14 · DEMONSTRATION")
     cmd = labelled_card(s, 0.6, 1.55, 12.1, 1.0, "./run_dashboard.sh   →   http://127.0.0.1:8000",
                         "then press “Guided demo” and use the arrow keys", fill=FOREST,
                         head_color=MINT, body_color=WHITE, head_size=22)
-    demo = ["Diagnose an unseen leaf", "Paint over the evidence", "RNN scan", "XGBoost tree by tree",
+    demo = ["Diagnose an unseen leaf", "Paint over the evidence", "kNN neighbour vote", "XGBoost tree by tree",
             "Occlusion heatmap", "Training replay", "Error drill-down"]
     shapes = [cmd]
     for i, step in enumerate(demo):
@@ -530,8 +656,8 @@ def build() -> None:
                                     head_size=30, body_size=15))
     add_motion(s, shapes)
 
-    # 17 limits
-    s = new_slide("Limitations and next steps", "HONEST ASSESSMENT")
+    # 26 limits
+    s = new_slide("Limitations and next steps", "15 · HONEST ASSESSMENT")
     left = card(s, 0.6, 1.6, 5.9, 4.9)
     right = card(s, 6.8, 1.6, 5.9, 4.9, fill=TINT, border=TINT)
     lh = text(s, "Limitations", 0.9, 1.85, 5, 0.4, 20, bold=True)
@@ -540,35 +666,36 @@ def build() -> None:
         "Not tested on field photos from other orchards.",
         "Always answers with one of 8 classes, even for a non-leaf.",
         "One test split: small gaps between models are not firm.",
-        "RNN reads strips, XGBoost reads a table: not a pure algorithm-only comparison.",
+        "Hand-made colour features can shift with lighting and camera.",
     ], 0.9, 2.45, 5.3, 3.8, size=17)
     rh = text(s, "Next steps", 7.1, 1.85, 5, 0.4, 20, bold=True)
     rb = bullet_list(s, [
         "Collect and test local field photos.",
         "Add a “not a mango leaf / unsure” answer.",
-        "Fine-tune the CNN instead of freezing it.",
-        "Compare with a plain CNN classifier head.",
+        "Add shape and vein features.",
+        "Compare with a neural network later in the course.",
     ], 7.1, 2.45, 5.3, 3.8, size=17)
     add_motion(s, [left, lh, lb, right, rh, rb])
 
-    # 18 close
+    # 27 close
     s = new_slide("Conclusion and links", "THANK YOU", dark=True)
     pts = bullet_list(s, [
         c.accuracy_verdict(),
         f"XGBoost: {c.pct(c.XGB['accuracy'])} accuracy, log loss {c.XGB['log_loss']:.4f}, reports which features it used.",
-        f"RNN: {c.pct(c.RNN['accuracy'])} accuracy, log loss {c.RNN['log_loss']:.4f}, exposes its attention weights.",
+        f"kNN: {c.pct(c.KNN['accuracy'])} accuracy, log loss {c.KNN['log_loss']:.4f}, no training, but it must keep every training leaf.",
         "Biggest lesson: group duplicate images before splitting.",
     ], 0.6, 1.7, 12, 3.1, size=20, color=WHITE)
-    l1 = link_line(s, "Notebook (GitHub)", "notebook", 0.6, 5.05, 12.6, dark=True, size=14)
-    l2 = link_line(s, "Code", "code", 0.6, 5.55, 12.6, dark=True, size=14)
-    l3 = link_line(s, "Dataset", c.DATASET_URL, 0.6, 6.05, 12.6, dark=True, size=14)
-    add_motion(s, [pts, l1, l2, l3])
+    l0 = link_line(s, "Kaggle notebook", "kaggle", 0.6, 4.85, 12.6, dark=True, size=14)
+    l1 = link_line(s, "Notebook (GitHub)", "notebook", 0.6, 5.3, 12.6, dark=True, size=14)
+    l2 = link_line(s, "Code", "code", 0.6, 5.75, 12.6, dark=True, size=14)
+    l3 = link_line(s, "Dataset", c.DATASET_URL, 0.6, 6.2, 12.6, dark=True, size=14)
+    add_motion(s, [pts, l0, l1, l2, l3])
 
 
 def main() -> None:
     build()
     names = ", ".join(s["name"] for s in c.LINKS["students"])
-    prs.core_properties.title = "RNN vs XGBoost for mango leaf disease classification"
+    prs.core_properties.title = "kNN vs XGBoost for mango leaf disease classification"
     prs.core_properties.author = prs.core_properties.last_modified_by = names
     prs.save(OUT)
     print(f"Wrote {OUT.name} ({len(prs.slides)} slides)")

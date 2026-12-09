@@ -1,9 +1,20 @@
 {
   "students": [
-    { "name": "Muhammad Maheem", "id": "SU92-BSAIM-F24-054" },
-    { "name": "Abdullah", "id": "SU92-BSAIM-F24-002" }
+    {
+      "name": "Muhammad Maheem",
+      "id": "SU92-BSAIM-F24-054"
+    },
+    {
+      "name": "Abdullah",
+      "id": "SU92-BSAIM-F24-002"
+    },
+    {
+      "name": "Elimelech",
+      "id": "SU92-BSAIM-F24-009"
+    }
   ],
   "course": "Machine Learning Theory",
+  "kaggle": "",
   "notebook": "https://github.com/MuhammadMaheem/phytoguard-mango-leaf-disease-detection/blob/main/Plant_Disease_ML_Pipeline.ipynb",
   "code": "https://github.com/MuhammadMaheem/phytoguard-mango-leaf-disease-detection"
 }
